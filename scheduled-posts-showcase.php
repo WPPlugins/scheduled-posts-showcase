@@ -3,7 +3,7 @@
  * Plugin Name:       Scheduled Posts Showcase
  * Plugin URI:        https://servicios.ayudawp.com
  * Description:       Display your scheduled posts on the frontend without generating 404 links. Show visitors what's coming next with a beautiful, customizable widget, block, or shortcode.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Fernando Tellado
@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants.
  */
-define( 'SPSCASE_VERSION', '1.0.0' );
+define( 'SPSCASE_VERSION', '1.0.1' );
 define( 'SPSCASE_PLUGIN_FILE', __FILE__ );
 define( 'SPSCASE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SPSCASE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );

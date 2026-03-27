@@ -149,6 +149,12 @@ class SPSCASE_Promo_Banner {
 				'description' => __( 'Add native lightbox functionality to Divi theme images. No jQuery, fast loading, fully customizable.', 'scheduled-posts-showcase' ),
 				'button'      => __( 'Install Divi Lightbox', 'scheduled-posts-showcase' ),
 			),
+			'periscopio'                           => array(
+				'icon'        => 'dashicons-rss',
+				'title'       => __( 'Custom Dashboard News', 'scheduled-posts-showcase' ),
+				'description' => __( 'Add your own custom feeds and links to the news and events dashboard widget and replace WordPress default one.', 'scheduled-posts-showcase' ),
+				'button'      => __( 'Install Periscopio', 'scheduled-posts-showcase' ),
+			),
 		);
 	}
 
@@ -186,6 +192,14 @@ class SPSCASE_Promo_Banner {
 				'description' => __( 'Need a custom plugin, theme modifications, or specific functionality? We build tailored WordPress solutions for your needs.', 'scheduled-posts-showcase' ),
 				'button'      => __( 'Request a quote', 'scheduled-posts-showcase' ),
 				'url'         => 'https://servicios.ayudawp.com/producto/desarrollo-wordpress/',
+			),
+			'hosting'     => array(
+				'icon'        => 'dashicons-cloud-saved',
+				'title'       => __( 'Hosting built for WordPress', 'scheduled-posts-showcase' ),
+				'description' => __( 'Google Cloud servers, automatic geo-located daily backups, and 24/7 expert support. Speed, security, and migration tools included.', 'scheduled-posts-showcase' ),
+				'button'      => __( 'Learn more', 'scheduled-posts-showcase' ),
+				/* translators: SiteGround affiliate URL. Change this URL in translations to use a localized landing page. */
+				'url'         => __( 'https://stgrnd.co/telladowpbox', 'scheduled-posts-showcase' ),
 			),
 		);
 	}
