@@ -2,7 +2,9 @@
  * Scheduled Posts Showcase - Gutenberg Block
  *
  * Registers the block using vanilla JavaScript (no JSX, no build step).
- * Uses wp.* globals from WordPress.
+ * Block metadata (title, description, icon, category, keywords, supports,
+ * apiVersion, attributes) lives in block.json. This file only provides the
+ * runtime edit/save behavior.
  *
  * @package Scheduled_Posts_Showcase
  */
@@ -23,11 +25,9 @@
 	var SelectControl = wp.components.SelectControl;
 	var RangeControl = wp.components.RangeControl;
 	var Button = wp.components.Button;
-	var __ = wp.i18n.__;
 
 	// Get localized data.
 	var config = window.spscaseBlock || {};
-	var defaults = config.defaults || {};
 	var postTypes = config.postTypes || [];
 	var icons = config.icons || [];
 	var headingTags = config.headingTags || {};
@@ -86,18 +86,10 @@
 
 	/**
 	 * Register the block.
+	 *
+	 * Metadata comes from block.json; only edit/save are defined here.
 	 */
 	registerBlockType( 'scheduled-posts-showcase/scheduled-posts', {
-		apiVersion: 2,
-		title: i18n.title || 'Scheduled Posts Showcase',
-		description: i18n.description || 'Display scheduled posts on your site.',
-		icon: 'calendar-alt',
-		category: 'widgets',
-		keywords: [ 'scheduled', 'future', 'posts', 'upcoming' ],
-		supports: {
-			html: false
-		},
-
 		/**
 		 * Edit function - renders block in editor.
 		 */

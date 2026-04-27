@@ -20,6 +20,11 @@ if ( ! defined( 'ABSPATH' ) ) {
 class SPSCASE_Block {
 
 	/**
+	 * Block name.
+	 */
+	const BLOCK_NAME = 'scheduled-posts-showcase/scheduled-posts';
+
+	/**
 	 * Initialize block.
 	 *
 	 * Called on init hook from main plugin file.
@@ -27,14 +32,11 @@ class SPSCASE_Block {
 	 * @return void
 	 */
 	public static function init() {
-		// Register the editor script first (required before register_block_type).
-		self::register_editor_script();
-
-		// Then register the block.
+		// Register the block from block.json metadata.
 		self::register_block();
 
-		// Enqueue frontend styles in editor for preview.
-		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'enqueue_editor_styles' ) );
+		// Localize editor script with runtime data once block.json has registered it.
+		add_action( 'enqueue_block_editor_assets', array( __CLASS__, 'localize_editor_script' ) );
 
 		// Skip block rendering entirely when user cannot view (prevents empty wrapper).
 		add_filter( 'pre_render_block', array( __CLASS__, 'maybe_skip_block_render' ), 10, 2 );
@@ -52,7 +54,7 @@ class SPSCASE_Block {
 	 */
 	public static function maybe_skip_block_render( $pre_render, $block ) {
 		// Only process our block.
-		if ( 'scheduled-posts-showcase/scheduled-posts' !== $block['blockName'] ) {
+		if ( self::BLOCK_NAME !== $block['blockName'] ) {
 			return $pre_render;
 		}
 
@@ -71,30 +73,72 @@ class SPSCASE_Block {
 	}
 
 	/**
-	 * Register the editor script.
+	 * Register the block from block.json metadata.
 	 *
-	 * Must be called before register_block_type().
+	 * The second argument merges into block.json: render_callback is added
+	 * server-side, and attribute defaults are overridden at runtime so the
+	 * editor inspector reflects the user's global settings instead of the
+	 * static placeholders declared in block.json.
 	 *
 	 * @return void
 	 */
-	public static function register_editor_script() {
+	public static function register_block() {
+		register_block_type(
+			SPSCASE_PLUGIN_DIR . 'includes/block/',
+			array(
+				'render_callback' => array( __CLASS__, 'render_callback' ),
+				'attributes'      => self::get_dynamic_attribute_defaults(),
+			)
+		);
+	}
+
+	/**
+	 * Build attribute overrides with defaults from global settings.
+	 *
+	 * Only the default value is provided per attribute; types live in
+	 * block.json and remain authoritative. WordPress merges these on top
+	 * of the metadata defaults at registration time.
+	 *
+	 * @return array Attribute overrides keyed by attribute name.
+	 */
+	private static function get_dynamic_attribute_defaults() {
 		$settings = spscase_get_settings();
 
-		// Register editor script.
-		wp_register_script(
-			'spscase-block-editor',
-			SPSCASE_PLUGIN_URL . 'assets/js/block-editor.js',
-			array(
-				'wp-blocks',
-				'wp-element',
-				'wp-components',
-				'wp-block-editor',
-				'wp-server-side-render',
-				'wp-i18n',
-			),
-			SPSCASE_VERSION,
-			true
+		return array(
+			'count'          => array( 'default' => (int) $settings['count'] ),
+			'postType'       => array( 'default' => (string) $settings['post_type'] ),
+			'order'          => array( 'default' => (string) $settings['order'] ),
+			'showImage'      => array( 'default' => (bool) $settings['show_image'] ),
+			'imageSize'      => array( 'default' => (string) $settings['image_size'] ),
+			'showDate'       => array( 'default' => (bool) $settings['show_date'] ),
+			'showExcerpt'    => array( 'default' => (bool) $settings['show_excerpt'] ),
+			'showCategories' => array( 'default' => (bool) $settings['show_categories'] ),
+			'heading'        => array( 'default' => (string) $settings['heading'] ),
+			'headingTag'     => array( 'default' => (string) $settings['heading_tag'] ),
+			'listStyle'      => array( 'default' => (string) $settings['list_style'] ),
+			'icon'           => array( 'default' => (string) $settings['icon'] ),
+			'containerStyle' => array( 'default' => (string) $settings['container_style'] ),
+			'footer'         => array( 'default' => (string) $settings['footer'] ),
+			'noPostsMessage' => array( 'default' => (string) $settings['no_posts_message'] ),
 		);
+	}
+
+	/**
+	 * Localize the editor script with runtime data.
+	 *
+	 * Runs on enqueue_block_editor_assets so the script handle generated
+	 * by block.json is already registered. Uses generate_block_asset_handle()
+	 * to derive the handle without hardcoding the WP naming convention.
+	 *
+	 * @return void
+	 */
+	public static function localize_editor_script() {
+		$handle = generate_block_asset_handle( self::BLOCK_NAME, 'editorScript' );
+
+		// Bail if the editor script is not registered (block.json failed to load).
+		if ( ! wp_script_is( $handle, 'registered' ) ) {
+			return;
+		}
 
 		// Get post types for dropdown.
 		$post_types        = get_post_types( array( 'public' => true ), 'objects' );
@@ -109,28 +153,10 @@ class SPSCASE_Block {
 			);
 		}
 
-		// Localize script data.
 		wp_localize_script(
-			'spscase-block-editor',
+			$handle,
 			'spscaseBlock',
 			array(
-				'defaults'    => array(
-					'count'           => $settings['count'],
-					'postType'        => $settings['post_type'],
-					'order'           => $settings['order'],
-					'showImage'       => $settings['show_image'],
-					'imageSize'       => $settings['image_size'],
-					'showDate'        => $settings['show_date'],
-					'showExcerpt'     => $settings['show_excerpt'],
-					'showCategories'  => $settings['show_categories'],
-					'heading'         => $settings['heading'],
-					'headingTag'      => $settings['heading_tag'],
-					'listStyle'       => $settings['list_style'],
-					'icon'            => $settings['icon'],
-					'containerStyle'  => $settings['container_style'],
-					'footer'          => $settings['footer'],
-					'noPostsMessage'  => $settings['no_posts_message'],
-				),
 				'postTypes'   => $post_type_options,
 				'icons'       => spscase_get_available_icons(),
 				'headingTags' => spscase_get_heading_tags(),
@@ -167,95 +193,6 @@ class SPSCASE_Block {
 					'footerPlaceholder'  => __( "Add a call to action or additional text (optional).\nAllowed HTML: <a>, <strong>, <em>, <br>, <span>, <p>", 'scheduled-posts-showcase' ),
 					'noPostsMessage'     => __( 'No posts message', 'scheduled-posts-showcase' ),
 					'configureDefaults'  => __( 'Configure global defaults', 'scheduled-posts-showcase' ),
-				),
-			)
-		);
-	}
-
-	/**
-	 * Enqueue editor styles for block preview.
-	 *
-	 * @return void
-	 */
-	public static function enqueue_editor_styles() {
-		wp_enqueue_style( 'spscase-frontend' );
-	}
-
-	/**
-	 * Register the block.
-	 *
-	 * @return void
-	 */
-	public static function register_block() {
-		$settings = spscase_get_settings();
-
-		register_block_type(
-			'scheduled-posts-showcase/scheduled-posts',
-			array(
-				'api_version'     => 2,
-				'editor_script'   => 'spscase-block-editor',
-				'render_callback' => array( __CLASS__, 'render_callback' ),
-				'attributes'      => array(
-					'count'           => array(
-						'type'    => 'number',
-						'default' => $settings['count'],
-					),
-					'postType'        => array(
-						'type'    => 'string',
-						'default' => $settings['post_type'],
-					),
-					'order'           => array(
-						'type'    => 'string',
-						'default' => $settings['order'],
-					),
-					'showImage'       => array(
-						'type'    => 'boolean',
-						'default' => $settings['show_image'],
-					),
-					'imageSize'       => array(
-						'type'    => 'string',
-						'default' => $settings['image_size'],
-					),
-					'showDate'        => array(
-						'type'    => 'boolean',
-						'default' => $settings['show_date'],
-					),
-					'showExcerpt'     => array(
-						'type'    => 'boolean',
-						'default' => $settings['show_excerpt'],
-					),
-					'showCategories'  => array(
-						'type'    => 'boolean',
-						'default' => $settings['show_categories'],
-					),
-					'heading'         => array(
-						'type'    => 'string',
-						'default' => $settings['heading'],
-					),
-					'headingTag'      => array(
-						'type'    => 'string',
-						'default' => $settings['heading_tag'],
-					),
-					'listStyle'       => array(
-						'type'    => 'string',
-						'default' => $settings['list_style'],
-					),
-					'icon'            => array(
-						'type'    => 'string',
-						'default' => $settings['icon'],
-					),
-					'containerStyle'  => array(
-						'type'    => 'string',
-						'default' => $settings['container_style'],
-					),
-					'footer'          => array(
-						'type'    => 'string',
-						'default' => $settings['footer'],
-					),
-					'noPostsMessage'  => array(
-						'type'    => 'string',
-						'default' => $settings['no_posts_message'],
-					),
 				),
 			)
 		);

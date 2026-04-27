@@ -3,7 +3,7 @@
  * Plugin Name:       Scheduled Posts Showcase
  * Plugin URI:        https://servicios.ayudawp.com
  * Description:       Display your scheduled posts on the frontend without generating 404 links. Show visitors what's coming next with a beautiful, customizable widget, block, or shortcode.
- * Version:           1.0.1
+ * Version:           1.1.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Fernando Tellado
@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants.
  */
-define( 'SPSCASE_VERSION', '1.0.1' );
+define( 'SPSCASE_VERSION', '1.1.0' );
 define( 'SPSCASE_PLUGIN_FILE', __FILE__ );
 define( 'SPSCASE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SPSCASE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -239,18 +239,21 @@ function spscase_activation_notice() {
 add_action( 'admin_notices', 'spscase_activation_notice' );
 
 /**
- * Enqueue frontend assets.
+ * Register frontend assets.
+ *
+ * Runs on init so the 'spscase-frontend' handle is available in every
+ * context, including the iframed block editor where block.json declares
+ * it as both 'style' and 'editorStyle'. Also seeds the inline accent
+ * color CSS variable so the editor preview reflects the user's setting.
  *
  * @return void
  */
-function spscase_enqueue_frontend_assets() {
+function spscase_register_assets() {
 	$settings = spscase_get_settings();
 
 	// Build dependencies array - only include dashicons if needed.
 	$dependencies = array();
 	if ( 'dashicon' === $settings['list_style'] ) {
-		// Ensure dashicons is available on frontend when needed.
-		wp_enqueue_style( 'dashicons' );
 		$dependencies[] = 'dashicons';
 	}
 
@@ -270,6 +273,25 @@ function spscase_enqueue_frontend_assets() {
 			$accent_color
 		);
 		wp_add_inline_style( 'spscase-frontend', $inline_css );
+	}
+}
+add_action( 'init', 'spscase_register_assets' );
+
+/**
+ * Enqueue frontend assets.
+ *
+ * The 'spscase-frontend' handle itself is enqueued on demand by the
+ * shortcode/widget render path and by block.json on the block render.
+ * This hook only handles the dashicons dependency for non-block render
+ * paths (shortcode/widget) so behavior matches the pre-1.1.0 release.
+ *
+ * @return void
+ */
+function spscase_enqueue_frontend_assets() {
+	$settings = spscase_get_settings();
+
+	if ( 'dashicon' === $settings['list_style'] ) {
+		wp_enqueue_style( 'dashicons' );
 	}
 }
 add_action( 'wp_enqueue_scripts', 'spscase_enqueue_frontend_assets' );
