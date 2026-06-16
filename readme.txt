@@ -4,7 +4,7 @@ Tags: scheduled-posts, future-posts, upcoming-posts, editorial-calendar, content
 Requires at least: 5.8
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.1.0
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,12 +28,13 @@ Unlike other solutions that link to scheduled posts and generate 404 errors for 
 = Display Options =
 
 * Number of posts to show
-* Featured image (thumbnail or medium size)
+* Featured image at any registered size, including a responsive "full width" option that fills the container
 * Scheduled publication date
 * Post excerpt (with configurable word count)
 * Categories
-* Custom heading with selectable HTML tag
+* Custom heading with selectable HTML tag (headings, paragraph, span or div)
 * Custom footer content for calls to action
+* Custom CSS classes on the main container, both globally and per instance
 
 = Appearance Options =
 
@@ -90,7 +91,7 @@ Scheduled Posts Showcase solves all these problems with a modern, secure, and fu
 
 1. Upload the plugin files to `/wp-content/plugins/scheduled-posts-showcase/` or install directly from the WordPress plugin repository.
 2. Activate the plugin through the 'Plugins' menu in WordPress.
-3. Configure global settings at Tools → Scheduled Posts Showcase.
+3. Configure global settings at Appearance → Future Posts.
 4. Add the widget, block, or shortcode wherever you want to display scheduled posts.
 
 == Frequently Asked Questions ==
@@ -126,28 +127,24 @@ Yes! The plugin provides extensive hooks for developers. See the Developer Hooks
 
 == Changelog ==
 
-= 1.1.0 =
-* Migrated block registration to block.json metadata for full compatibility with the iframed block editor in WordPress 6.9 and 7.0.
-* Block API version upgraded from 2 to 3.
-* No functional changes for end users.
+= 1.2.0 =
+* New: heading tag options for paragraph, span and div in addition to H2-H6.
+* New: "Custom CSS class" field on the settings page. Adds extra classes to every instance container (widget, block, shortcode).
+* New: "Extra CSS class" field on the widget, the block inspector and as `custom_class` shortcode attribute. Per-instance classes are appended to the global ones, never replace them.
+* New: "Full width (responsive)" image size that stretches the thumbnail to the container width, useful for sidebar hero-style cards.
+* New: `spscase_heading_tags` and `spscase_image_sizes` filters to extend those lists from code.
+* Improved: settings page moved to Appearance > Future Posts instead of Tools, since the plugin is mostly about visual display. The page slug is unchanged so existing bookmarks pointing to `?page=scheduled-posts-showcase` still work.
+* Improved: image size selector now lists every size registered on the site (themes and plugins included) instead of just thumbnail and medium.
+* Improved: clearer help text on the CSS class fields. They add the class name to the container; the CSS itself still has to live in your theme or in Customize > Additional CSS.
+* Improved: promo catalog on the settings sidebar updated with the latest AyudaWP plugins, including the rest of the Native SEO Suite, and small visual fixes aligned with the AyudaWP banner guide.
+* Fix: the block preview no longer fails in the block-based widgets editor. The editor script now declares `wp-server-side-render` as an explicit dependency via a companion `.asset.php` file, which the widgets editor was not pulling in transitively (resulting in a React #130 error).
 
-= 1.0.1 =
-Tested up to WordPress 7.0
-
-= 1.0.0 =
-* Initial release
-* Shortcode support with all display options
-* Classic widget with full configuration
-* Gutenberg block with ServerSideRender preview
-* REST API endpoint with visibility control
-* Global settings page with cascade model
-* Transient caching with automatic invalidation
-* Extensive hook system for developers
+For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/scheduled-posts-showcase/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 1.0.0 =
-Initial release of Scheduled Posts Showcase.
+= 1.2.0 =
+The settings page moves to Appearance > Future Posts. Heading can now also be paragraph/span/div, the image size selector lists every size registered on your site plus a new full-width option, and you can attach custom CSS classes globally and per instance. Safe upgrade, no breaking changes.
 
 == CSS Customization ==
 
@@ -166,6 +163,7 @@ The plugin provides semantic CSS classes for easy customization.
 * `.sps-scheduled-item` - Each post item (li)
 * `.sps-scheduled-icon` - Dashicon bullet
 * `.sps-scheduled-thumbnail` - Featured image container
+* `.sps-scheduled-thumbnail--full-width` - Added to the thumbnail container when the "Full width" image size is selected
 * `.sps-scheduled-title` - Post title
 * `.sps-scheduled-date` - Scheduled date
 * `.sps-scheduled-excerpt` - Post excerpt
@@ -189,6 +187,19 @@ The plugin provides semantic CSS classes for easy customization.
 .sps-scheduled-date {
     color: #666;
     font-style: italic;
+}`
+
+= Custom CSS Classes =
+
+You can target a specific widget, block or shortcode without writing a long selector by adding your own classes:
+
+* **Global**: Appearance → Future Posts → Appearance section → "Custom CSS class". Space-separated. Applied to every instance.
+* **Per instance**: each widget, block and shortcode has its own "Extra CSS class" field. These are appended to the global ones, never replace them.
+
+`/* Style a specific instance */
+.sps-scheduled-posts.sidebar-cta {
+    background: #fffbe6;
+    padding: 1.5em;
 }`
 
 = CSS Custom Property =
@@ -332,6 +343,10 @@ Fires after the scheduled posts list renders.
 
 == Support ==
 
+Need private support or custom development?
+
+Do you need one-on-one help, priority troubleshooting, or a custom feature, integration, or tweak built specifically for your site? I offer private support and custom development. Just [contact me](mailto:scheduled-posts-showcase@ayudawp.com) and tell me what you need.
+
 Need help or have suggestions?
 
 * [Official website](https://servicios.ayudawp.com)
@@ -341,6 +356,6 @@ Need help or have suggestions?
 
 Love the plugin? Please leave us a 5-star review and help spread the word!
 
-== About AyudaWP.com ==
+== About AyudaWP ==
 
-We are specialists in WordPress security, SEO, and performance optimization plugins. We create tools that solve real problems for WordPress site owners while maintaining the highest coding standards and accessibility requirements.
+We are specialists in WordPress security, SEO, AI and performance optimization plugins. We create tools that solve real problems for WordPress site owners while maintaining the highest coding standards and accessibility requirements.

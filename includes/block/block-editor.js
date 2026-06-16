@@ -31,6 +31,10 @@
 	var postTypes = config.postTypes || [];
 	var icons = config.icons || [];
 	var headingTags = config.headingTags || {};
+	var imageSizes = config.imageSizes || [
+		{ value: 'thumbnail', label: 'Thumbnail' },
+		{ value: 'medium', label: 'Medium' }
+	];
 	var settingsUrl = config.settingsUrl || '';
 	var i18n = config.i18n || {};
 
@@ -134,10 +138,7 @@
 					attributes.showImage && el( SelectControl, {
 						label: i18n.imageSize || 'Image size',
 						value: attributes.imageSize,
-						options: [
-							{ value: 'thumbnail', label: i18n.thumbnail || 'Thumbnail' },
-							{ value: 'medium', label: i18n.medium || 'Medium' }
-						],
+						options: imageSizes,
 						onChange: function( value ) { setAttributes( { imageSize: value } ); }
 					} ),
 					el( ToggleControl, {
@@ -197,6 +198,12 @@
 							{ value: 'minimal', label: i18n.containerMinimal || 'Minimal' }
 						],
 						onChange: function( value ) { setAttributes( { containerStyle: value } ); }
+					} ),
+					el( TextControl, {
+						label: i18n.customClass || 'Extra CSS class',
+						value: attributes.customClass,
+						onChange: function( value ) { setAttributes( { customClass: value } ); },
+						help: i18n.customClassHelp || 'Adds the class to this block container. You still need to write the CSS yourself.'
 					} )
 				)
 			);

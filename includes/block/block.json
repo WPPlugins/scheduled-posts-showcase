@@ -2,7 +2,7 @@
 	"$schema": "https://schemas.wp.org/trunk/block.json",
 	"apiVersion": 3,
 	"name": "scheduled-posts-showcase/scheduled-posts",
-	"version": "1.1.0",
+	"version": "1.2.0",
 	"title": "Scheduled Posts Showcase",
 	"description": "Display scheduled posts on your site.",
 	"category": "widgets",
@@ -70,6 +70,10 @@
 			"default": ""
 		},
 		"noPostsMessage": {
+			"type": "string",
+			"default": ""
+		},
+		"customClass": {
 			"type": "string",
 			"default": ""
 		}

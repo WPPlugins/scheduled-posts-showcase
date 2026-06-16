@@ -120,6 +120,8 @@ class SPSCASE_Block {
 			'containerStyle' => array( 'default' => (string) $settings['container_style'] ),
 			'footer'         => array( 'default' => (string) $settings['footer'] ),
 			'noPostsMessage' => array( 'default' => (string) $settings['no_posts_message'] ),
+			// Default empty: this attribute is added on top of the global custom_class at render time.
+			'customClass'    => array( 'default' => '' ),
 		);
 	}
 
@@ -153,6 +155,15 @@ class SPSCASE_Block {
 			);
 		}
 
+		// Build image size options for the SelectControl.
+		$image_size_options = array();
+		foreach ( spscase_get_image_size_options() as $slug => $label ) {
+			$image_size_options[] = array(
+				'value' => $slug,
+				'label' => $label,
+			);
+		}
+
 		wp_localize_script(
 			$handle,
 			'spscaseBlock',
@@ -160,7 +171,8 @@ class SPSCASE_Block {
 				'postTypes'   => $post_type_options,
 				'icons'       => spscase_get_available_icons(),
 				'headingTags' => spscase_get_heading_tags(),
-				'settingsUrl' => admin_url( 'tools.php?page=scheduled-posts-showcase' ),
+				'imageSizes'  => $image_size_options,
+				'settingsUrl' => admin_url( 'themes.php?page=scheduled-posts-showcase' ),
 				'i18n'        => array(
 					'title'              => __( 'Scheduled Posts Showcase', 'scheduled-posts-showcase' ),
 					'description'        => __( 'Display scheduled posts on your site.', 'scheduled-posts-showcase' ),
@@ -189,6 +201,8 @@ class SPSCASE_Block {
 					'containerStyle'     => __( 'Container style', 'scheduled-posts-showcase' ),
 					'containerCard'      => __( 'Card', 'scheduled-posts-showcase' ),
 					'containerMinimal'   => __( 'Minimal', 'scheduled-posts-showcase' ),
+					'customClass'        => __( 'Extra CSS class', 'scheduled-posts-showcase' ),
+					'customClassHelp'    => __( 'Adds the class to this block container. Space-separated. The CSS itself must be written in your theme or in Customize > Additional CSS. Added on top of the global class set in Appearance > Future Posts.', 'scheduled-posts-showcase' ),
 					'footer'             => __( 'Footer HTML', 'scheduled-posts-showcase' ),
 					'footerPlaceholder'  => __( "Add a call to action or additional text (optional).\nAllowed HTML: <a>, <strong>, <em>, <br>, <span>, <p>", 'scheduled-posts-showcase' ),
 					'noPostsMessage'     => __( 'No posts message', 'scheduled-posts-showcase' ),
@@ -231,6 +245,7 @@ class SPSCASE_Block {
 			'no_posts_message' => isset( $attributes['noPostsMessage'] ) ? sanitize_text_field( $attributes['noPostsMessage'] ) : $settings['no_posts_message'],
 			'excerpt_length'   => $settings['excerpt_length'],
 			'accent_color'     => $settings['accent_color'],
+			'custom_class'     => isset( $attributes['customClass'] ) ? spscase_sanitize_class_string( $attributes['customClass'] ) : '',
 		);
 
 		// Get posts.

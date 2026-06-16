@@ -41,9 +41,9 @@ class SPSCASE_Settings {
 	 * @return void
 	 */
 	public static function add_menu_page() {
-		add_management_page(
+		add_theme_page(
 			__( 'Scheduled Posts Showcase', 'scheduled-posts-showcase' ),
-			__( 'Scheduled Posts', 'scheduled-posts-showcase' ),
+			__( 'Future Posts', 'scheduled-posts-showcase' ),
 			'manage_options',
 			self::PAGE_SLUG,
 			array( __CLASS__, 'render_page' )
@@ -219,6 +219,15 @@ class SPSCASE_Settings {
 			'spscase_appearance_section'
 		);
 
+		// Custom CSS class field.
+		add_settings_field(
+			'spscase_custom_class',
+			__( 'Custom CSS class', 'scheduled-posts-showcase' ),
+			array( __CLASS__, 'render_custom_class_field' ),
+			self::PAGE_SLUG,
+			'spscase_appearance_section'
+		);
+
 		// Visibility Section.
 		add_settings_section(
 			'spscase_visibility_section',
@@ -305,7 +314,7 @@ class SPSCASE_Settings {
 		$sanitized['show_image'] = ! empty( $input['show_image'] );
 
 		// Image size.
-		$image_sizes             = array( 'thumbnail', 'medium' );
+		$image_sizes             = array_keys( spscase_get_image_size_options() );
 		$sanitized['image_size'] = isset( $input['image_size'] ) && in_array( $input['image_size'], $image_sizes, true )
 			? $input['image_size']
 			: $defaults['image_size'];
@@ -376,6 +385,11 @@ class SPSCASE_Settings {
 		$sanitized['no_posts_message'] = isset( $input['no_posts_message'] )
 			? sanitize_text_field( $input['no_posts_message'] )
 			: $defaults['no_posts_message'];
+
+		// Custom CSS class.
+		$sanitized['custom_class'] = isset( $input['custom_class'] )
+			? spscase_sanitize_class_string( $input['custom_class'] )
+			: $defaults['custom_class'];
 
 		return $sanitized;
 	}
@@ -584,19 +598,22 @@ class SPSCASE_Settings {
 	 */
 	public static function render_image_size_field() {
 		$settings = spscase_get_settings();
+		$sizes    = spscase_get_image_size_options();
 		?>
 		<div class="sps-conditional-field" data-depends-on="spscase_show_image">
 			<select
 				id="spscase_image_size"
 				name="<?php echo esc_attr( self::OPTION_NAME ); ?>[image_size]"
 			>
-				<option value="thumbnail" <?php selected( $settings['image_size'], 'thumbnail' ); ?>>
-					<?php esc_html_e( 'Thumbnail', 'scheduled-posts-showcase' ); ?>
-				</option>
-				<option value="medium" <?php selected( $settings['image_size'], 'medium' ); ?>>
-					<?php esc_html_e( 'Medium', 'scheduled-posts-showcase' ); ?>
-				</option>
+				<?php foreach ( $sizes as $slug => $label ) : ?>
+					<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $settings['image_size'], $slug ); ?>>
+						<?php echo esc_html( $label ); ?>
+					</option>
+				<?php endforeach; ?>
 			</select>
+			<p class="description">
+				<?php esc_html_e( '"Full width" stretches the image to the container width. The other options are the image sizes registered on your site.', 'scheduled-posts-showcase' ); ?>
+			</p>
 		</div>
 		<?php
 	}
@@ -828,6 +845,31 @@ class SPSCASE_Settings {
 		>
 		<p class="description">
 			<?php esc_html_e( 'Used for card border, icons, and heading accent.', 'scheduled-posts-showcase' ); ?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Render custom CSS class field.
+	 *
+	 * @return void
+	 */
+	public static function render_custom_class_field() {
+		$settings = spscase_get_settings();
+		?>
+		<input
+			type="text"
+			id="spscase_custom_class"
+			name="<?php echo esc_attr( self::OPTION_NAME ); ?>[custom_class]"
+			value="<?php echo esc_attr( $settings['custom_class'] ); ?>"
+			class="regular-text"
+			placeholder="e.g. highlight my-cta"
+		>
+		<p class="description">
+			<?php esc_html_e( 'Adds these CSS classes to the main container of every instance (widget, block, shortcode), so you can target it from your own stylesheet. This only adds the class names: you still need to write the CSS yourself (Appearance > Customize > Additional CSS, or your theme).', 'scheduled-posts-showcase' ); ?>
+		</p>
+		<p class="description">
+			<?php esc_html_e( 'Space-separated. Each instance can add more classes of its own on top of these.', 'scheduled-posts-showcase' ); ?>
 		</p>
 		<?php
 	}

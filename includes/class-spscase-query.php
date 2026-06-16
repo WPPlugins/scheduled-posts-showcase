@@ -133,6 +133,14 @@ class SPSCASE_Query {
 		$image = null;
 		if ( ! empty( $args['show_image'] ) && has_post_thumbnail( $post ) ) {
 			$image_size = isset( $args['image_size'] ) ? $args['image_size'] : 'thumbnail';
+
+			// 'full_width' is a pseudo-size: pick a real WP size for the file URL
+			// and let the render layer apply the stretching CSS.
+			if ( 'full_width' === $image_size ) {
+				$registered = get_intermediate_image_sizes();
+				$image_size = in_array( 'large', $registered, true ) ? 'large' : 'full';
+			}
+
 			$image_id   = get_post_thumbnail_id( $post );
 			$image_data = wp_get_attachment_image_src( $image_id, $image_size );
 			$image_alt  = get_post_meta( $image_id, '_wp_attachment_image_alt', true );

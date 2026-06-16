@@ -3,7 +3,7 @@
  * Plugin Name:       Scheduled Posts Showcase
  * Plugin URI:        https://servicios.ayudawp.com
  * Description:       Display your scheduled posts on the frontend without generating 404 links. Show visitors what's coming next with a beautiful, customizable widget, block, or shortcode.
- * Version:           1.1.0
+ * Version:           1.2.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Fernando Tellado
@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants.
  */
-define( 'SPSCASE_VERSION', '1.1.0' );
+define( 'SPSCASE_VERSION', '1.2.0' );
 define( 'SPSCASE_PLUGIN_FILE', __FILE__ );
 define( 'SPSCASE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SPSCASE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -59,6 +59,8 @@ function spscase_get_default_settings() {
 		'footer'          => '',
 		// Empty state.
 		'no_posts_message' => __( 'No scheduled posts at this time.', 'scheduled-posts-showcase' ),
+		// Custom CSS classes (space-separated) applied to the main container.
+		'custom_class'    => '',
 	);
 }
 
@@ -191,7 +193,7 @@ add_action( 'admin_init', 'spscase_admin_init' );
 function spscase_add_settings_link( $links ) {
 	$settings_link = sprintf(
 		'<a href="%s">%s</a>',
-		esc_url( admin_url( 'tools.php?page=scheduled-posts-showcase' ) ),
+		esc_url( admin_url( 'themes.php?page=scheduled-posts-showcase' ) ),
 		esc_html__( 'Settings', 'scheduled-posts-showcase' )
 	);
 
@@ -219,7 +221,7 @@ function spscase_activation_notice() {
 	// Delete the transient so notice only shows once.
 	delete_transient( 'spscase_activation_notice' );
 
-	$settings_url = admin_url( 'tools.php?page=scheduled-posts-showcase' );
+	$settings_url = admin_url( 'themes.php?page=scheduled-posts-showcase' );
 	?>
 	<div class="notice notice-success is-dismissible">
 		<p>
@@ -315,7 +317,7 @@ function spscase_enqueue_admin_assets( $hook_suffix ) {
 	}
 
 	// Only load full admin assets on plugin settings page.
-	if ( 'tools_page_scheduled-posts-showcase' !== $hook_suffix ) {
+	if ( 'appearance_page_scheduled-posts-showcase' !== $hook_suffix ) {
 		return;
 	}
 
@@ -442,14 +444,93 @@ function spscase_get_available_icons() {
 /**
  * Get available heading tags.
  *
- * @return array Array of heading tag options.
+ * @return array Array of heading tag options keyed by HTML tag.
  */
 function spscase_get_heading_tags() {
-	return array(
-		'h2' => 'H2',
-		'h3' => 'H3',
-		'h4' => 'H4',
-		'h5' => 'H5',
-		'h6' => 'H6',
+	$tags = array(
+		'h2'   => 'H2',
+		'h3'   => 'H3',
+		'h4'   => 'H4',
+		'h5'   => 'H5',
+		'h6'   => 'H6',
+		'p'    => 'P',
+		'span' => 'SPAN',
+		'div'  => 'DIV',
 	);
+
+	/**
+	 * Filter the list of allowed heading tags.
+	 *
+	 * Keys must be valid HTML tag names (will be used as the element tag).
+	 * Values are the human-readable labels shown in select controls.
+	 *
+	 * @param array $tags Heading tag options (tag => label).
+	 */
+	return apply_filters( 'spscase_heading_tags', $tags );
+}
+
+/**
+ * Get available image size options for the thumbnail.
+ *
+ * Includes every size registered in the site (themes and plugins included)
+ * via get_intermediate_image_sizes(), plus 'full' (the original upload)
+ * and the pseudo-size 'full_width' that maps to 'large' at render time
+ * and applies a CSS rule to stretch the image to the container width.
+ *
+ * @return array Image size options keyed by slug.
+ */
+function spscase_get_image_size_options() {
+	$registered = get_intermediate_image_sizes();
+	if ( ! in_array( 'full', $registered, true ) ) {
+		$registered[] = 'full';
+	}
+
+	$options = array(
+		// Pseudo-size: at render time it maps to 'large' (or 'full' as fallback)
+		// and the thumbnail gets an extra class that forces width: 100%.
+		'full_width' => __( 'Full width (responsive)', 'scheduled-posts-showcase' ),
+	);
+
+	foreach ( $registered as $size ) {
+		$label             = ucfirst( str_replace( array( '_', '-' ), ' ', $size ) );
+		$options[ $size ] = $label;
+	}
+
+	/**
+	 * Filter the image size options.
+	 *
+	 * Keys must be valid image size slugs (will be passed to wp_get_attachment_image_src)
+	 * or the special 'full_width' pseudo-slug. Values are human-readable labels.
+	 *
+	 * @param array $options Image size options (slug => label).
+	 */
+	return apply_filters( 'spscase_image_sizes', $options );
+}
+
+/**
+ * Sanitize a space-separated list of CSS class names.
+ *
+ * Splits the input on whitespace, runs each token through
+ * sanitize_html_class() and rebuilds a clean, space-separated string.
+ * Invalid tokens are silently dropped.
+ *
+ * @param string $value Raw class string from user input.
+ * @return string Sanitized class string (may be empty).
+ */
+function spscase_sanitize_class_string( $value ) {
+	if ( ! is_string( $value ) || '' === trim( $value ) ) {
+		return '';
+	}
+
+	$tokens    = preg_split( '/\s+/', trim( $value ) );
+	$sanitized = array();
+
+	foreach ( $tokens as $token ) {
+		$clean = sanitize_html_class( $token );
+		if ( '' !== $clean ) {
+			$sanitized[] = $clean;
+		}
+	}
+
+	return implode( ' ', array_unique( $sanitized ) );
 }

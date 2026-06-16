@@ -70,8 +70,7 @@ class SPSCASE_Render {
 	 * @return string HTML output.
 	 */
 	private static function build_output( $posts, $settings ) {
-		$container_class = 'sps-scheduled-posts';
-		$container_class .= ' sps-style-' . esc_attr( $settings['container_style'] );
+		$container_class = self::build_container_class( $settings );
 
 		$accent_color = ! empty( $settings['accent_color'] ) ? $settings['accent_color'] : '#0073aa';
 
@@ -81,7 +80,8 @@ class SPSCASE_Render {
 			<?php
 			// Heading.
 			if ( ! empty( $settings['heading'] ) ) {
-				$tag = in_array( $settings['heading_tag'], array( 'h2', 'h3', 'h4', 'h5', 'h6' ), true )
+				$allowed_tags = array_keys( spscase_get_heading_tags() );
+				$tag          = in_array( $settings['heading_tag'], $allowed_tags, true )
 					? $settings['heading_tag']
 					: 'h3';
 				printf(
@@ -146,9 +146,13 @@ class SPSCASE_Render {
 			<?php
 			// Featured image.
 			if ( ! empty( $settings['show_image'] ) && ! empty( $post_data['image'] ) ) {
-				$image = $post_data['image'];
+				$image       = $post_data['image'];
+				$thumb_class = 'sps-scheduled-thumbnail';
+				if ( ! empty( $settings['image_size'] ) && 'full_width' === $settings['image_size'] ) {
+					$thumb_class .= ' sps-scheduled-thumbnail--full-width';
+				}
 				?>
-				<div class="sps-scheduled-thumbnail">
+				<div class="<?php echo esc_attr( $thumb_class ); ?>">
 					<img
 						src="<?php echo esc_url( $image['url'] ); ?>"
 						alt="<?php echo esc_attr( $image['alt'] ); ?>"
@@ -229,6 +233,45 @@ class SPSCASE_Render {
 	}
 
 	/**
+	 * Build the main container class string.
+	 *
+	 * Combines the base classes (sps-scheduled-posts + style modifier) with
+	 * the global custom_class (from plugin settings, applied everywhere) and
+	 * the per-instance custom_class (passed in by the caller). Both class
+	 * strings are sanitized again here as defense in depth.
+	 *
+	 * @param array  $settings    Display settings for the current instance.
+	 * @param string $extra_class Optional extra class appended to the base.
+	 * @return string Space-separated, ready-to-escape class string.
+	 */
+	private static function build_container_class( $settings, $extra_class = '' ) {
+		$classes = array( 'sps-scheduled-posts' );
+
+		if ( '' !== $extra_class ) {
+			$classes[] = $extra_class;
+		}
+
+		if ( ! empty( $settings['container_style'] ) ) {
+			$classes[] = 'sps-style-' . sanitize_html_class( $settings['container_style'] );
+		}
+
+		$global_settings = spscase_get_settings();
+		$global_class    = spscase_sanitize_class_string( $global_settings['custom_class'] );
+		if ( '' !== $global_class ) {
+			$classes[] = $global_class;
+		}
+
+		$instance_class = isset( $settings['custom_class'] )
+			? spscase_sanitize_class_string( $settings['custom_class'] )
+			: '';
+		if ( '' !== $instance_class ) {
+			$classes[] = $instance_class;
+		}
+
+		return implode( ' ', $classes );
+	}
+
+	/**
 	 * Render admin placeholder for Customizer/editor.
 	 *
 	 * @param array $settings Display settings.
@@ -238,15 +281,15 @@ class SPSCASE_Render {
 		$defaults = spscase_get_default_settings();
 		$settings = wp_parse_args( $settings, $defaults );
 
-		$container_class = 'sps-scheduled-posts sps-admin-placeholder';
-		$container_class .= ' sps-style-' . esc_attr( $settings['container_style'] );
+		$container_class = self::build_container_class( $settings, 'sps-admin-placeholder' );
 
 		ob_start();
 		?>
 		<div class="<?php echo esc_attr( $container_class ); ?>">
 			<?php
 			if ( ! empty( $settings['heading'] ) ) {
-				$tag = in_array( $settings['heading_tag'], array( 'h2', 'h3', 'h4', 'h5', 'h6' ), true )
+				$allowed_tags = array_keys( spscase_get_heading_tags() );
+				$tag          = in_array( $settings['heading_tag'], $allowed_tags, true )
 					? $settings['heading_tag']
 					: 'h3';
 				printf(

@@ -61,6 +61,8 @@ class SPSCASE_Shortcode {
 				'container_style'  => $defaults['container_style'],
 				'footer'           => $defaults['footer'],
 				'no_posts_message' => $defaults['no_posts_message'],
+				// Empty by default: added on top of the global custom_class at render time.
+				'custom_class'     => '',
 			),
 			$atts,
 			'scheduled-posts-showcase'
@@ -85,6 +87,7 @@ class SPSCASE_Shortcode {
 			'no_posts_message' => sanitize_text_field( $atts['no_posts_message'] ),
 			'excerpt_length'   => $defaults['excerpt_length'],
 			'accent_color'     => $defaults['accent_color'],
+			'custom_class'     => spscase_sanitize_class_string( $atts['custom_class'] ),
 		);
 
 		// Get posts.

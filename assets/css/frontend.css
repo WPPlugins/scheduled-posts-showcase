@@ -181,6 +181,12 @@
 	border-radius: 3px;
 }
 
+/* Full width: stretch the image to the container width regardless of its
+   intrinsic size. Useful for hero-style item thumbnails. */
+.sps-scheduled-thumbnail--full-width img {
+	width: 100%;
+}
+
 /* ==========================================================================
    Footer
    ========================================================================== */
@@ -256,7 +262,7 @@
 		padding: 0.75em;
 	}
 
-	.sps-scheduled-thumbnail img {
+	.sps-scheduled-thumbnail:not(.sps-scheduled-thumbnail--full-width) img {
 		max-width: 80px;
 	}
 }

@@ -59,6 +59,8 @@ class SPSCASE_Widget extends WP_Widget {
 			'container_style'  => $settings['container_style'],
 			'footer'           => $settings['footer'],
 			'no_posts_message' => $settings['no_posts_message'],
+			// Per-instance extra classes (concatenated with the global ones at render time).
+			'custom_class'     => '',
 		);
 	}
 
@@ -97,6 +99,7 @@ class SPSCASE_Widget extends WP_Widget {
 			'no_posts_message' => $instance['no_posts_message'],
 			'excerpt_length'   => $settings['excerpt_length'],
 			'accent_color'     => $settings['accent_color'],
+			'custom_class'     => $instance['custom_class'],
 		);
 
 		// Get posts.
@@ -142,6 +145,7 @@ class SPSCASE_Widget extends WP_Widget {
 		$post_types   = $this->get_post_types();
 		$heading_tags = spscase_get_heading_tags();
 		$icons        = spscase_get_available_icons();
+		$image_sizes  = spscase_get_image_size_options();
 		?>
 
 		<!-- Title -->
@@ -239,12 +243,11 @@ class SPSCASE_Widget extends WP_Widget {
 				id="<?php echo esc_attr( $this->get_field_id( 'image_size' ) ); ?>"
 				name="<?php echo esc_attr( $this->get_field_name( 'image_size' ) ); ?>"
 			>
-				<option value="thumbnail" <?php selected( $instance['image_size'], 'thumbnail' ); ?>>
-					<?php esc_html_e( 'Thumbnail', 'scheduled-posts-showcase' ); ?>
-				</option>
-				<option value="medium" <?php selected( $instance['image_size'], 'medium' ); ?>>
-					<?php esc_html_e( 'Medium', 'scheduled-posts-showcase' ); ?>
-				</option>
+				<?php foreach ( $image_sizes as $slug => $label ) : ?>
+					<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $instance['image_size'], $slug ); ?>>
+						<?php echo esc_html( $label ); ?>
+					</option>
+				<?php endforeach; ?>
 			</select>
 		</p>
 
@@ -388,6 +391,24 @@ class SPSCASE_Widget extends WP_Widget {
 			</select>
 		</p>
 
+		<!-- Custom CSS class (per-instance, in addition to the global one) -->
+		<p>
+			<label for="<?php echo esc_attr( $this->get_field_id( 'custom_class' ) ); ?>">
+				<?php esc_html_e( 'Extra CSS class:', 'scheduled-posts-showcase' ); ?>
+			</label>
+			<input
+				type="text"
+				class="widefat"
+				id="<?php echo esc_attr( $this->get_field_id( 'custom_class' ) ); ?>"
+				name="<?php echo esc_attr( $this->get_field_name( 'custom_class' ) ); ?>"
+				value="<?php echo esc_attr( $instance['custom_class'] ); ?>"
+				placeholder="e.g. sidebar-cta"
+			>
+			<small>
+				<?php esc_html_e( 'Adds the class to this widget container. Space-separated. The CSS itself must be written in your theme or in Customize > Additional CSS. Added on top of the global class set in Appearance > Future Posts.', 'scheduled-posts-showcase' ); ?>
+			</small>
+		</p>
+
 		<hr>
 		<p><strong><?php esc_html_e( 'Additional content', 'scheduled-posts-showcase' ); ?></strong></p>
 
@@ -421,7 +442,7 @@ class SPSCASE_Widget extends WP_Widget {
 
 		<hr>
 		<p>
-			<a href="<?php echo esc_url( admin_url( 'tools.php?page=scheduled-posts-showcase' ) ); ?>" class="button" target="_blank">
+			<a href="<?php echo esc_url( admin_url( 'themes.php?page=scheduled-posts-showcase' ) ); ?>" class="button" target="_blank">
 				<?php esc_html_e( 'Configure global defaults', 'scheduled-posts-showcase' ); ?>
 			</a>
 		</p>
@@ -455,6 +476,7 @@ class SPSCASE_Widget extends WP_Widget {
 		$instance['container_style'] = sanitize_key( $new_instance['container_style'] ?? 'card' );
 		$instance['footer']          = wp_kses( $new_instance['footer'] ?? '', spscase_get_allowed_footer_html() );
 		$instance['no_posts_message'] = sanitize_text_field( $new_instance['no_posts_message'] ?? '' );
+		$instance['custom_class']    = spscase_sanitize_class_string( $new_instance['custom_class'] ?? '' );
 
 		// Validate count.
 		if ( $instance['count'] < 1 ) {
@@ -489,7 +511,7 @@ class SPSCASE_Widget extends WP_Widget {
 		}
 
 		// Validate image size.
-		$valid_sizes = array( 'thumbnail', 'medium' );
+		$valid_sizes = array_keys( spscase_get_image_size_options() );
 		if ( ! in_array( $instance['image_size'], $valid_sizes, true ) ) {
 			$instance['image_size'] = 'thumbnail';
 		}
