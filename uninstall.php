@@ -17,6 +17,10 @@ global $wpdb;
 
 // Delete plugin options.
 delete_option( 'spscase_settings' );
+delete_option( 'spscase_cache_version' );
+
+// Delete the activation notice transient.
+delete_transient( 'spscase_activation_notice' );
 
 // Delete all transients created by the plugin.
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk transient cleanup on uninstall.
@@ -37,7 +41,8 @@ $wpdb->query(
 	)
 );
 
-// Clear any cached data in object cache.
-if ( function_exists( 'wp_cache_flush' ) ) {
-	wp_cache_flush();
-}
+/*
+ * No wp_cache_flush() here on purpose: it would drop the whole site object
+ * cache, not just this plugin's entries. Any leftover transient of the plugin
+ * is already unreachable and expires on its own.
+ */

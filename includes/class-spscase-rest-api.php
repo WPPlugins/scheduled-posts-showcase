@@ -64,11 +64,49 @@ class SPSCASE_Rest_API {
 						'sanitize_callback' => 'sanitize_text_field',
 					),
 					'post_type' => array(
-						'description'       => __( 'Post type to query.', 'scheduled-posts-showcase' ),
+						'description'       => __( 'Post type, comma-separated list of post types, or "all". Defaults to the plugin settings.', 'scheduled-posts-showcase' ),
 						'type'              => 'string',
-						'default'           => 'post',
-						'sanitize_callback' => 'sanitize_key',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
 						'validate_callback' => array( __CLASS__, 'validate_post_type' ),
+					),
+					'categories' => array(
+						'description'       => __( 'Comma-separated list of category IDs or slugs, or "all" to not filter by category.', 'scheduled-posts-showcase' ),
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'tags'      => array(
+						'description'       => __( 'Comma-separated list of tag IDs or slugs, or "all" to not filter by tag.', 'scheduled-posts-showcase' ),
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'taxonomy'  => array(
+						'description'       => __( 'Taxonomy slug for the terms parameter.', 'scheduled-posts-showcase' ),
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_key',
+						'validate_callback' => array( __CLASS__, 'validate_taxonomy' ),
+					),
+					'terms'     => array(
+						'description'       => __( 'Comma-separated list of term IDs or slugs of the given taxonomy.', 'scheduled-posts-showcase' ),
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'tax_mode'  => array(
+						'description'       => __( 'Whether the selected terms are included or excluded.', 'scheduled-posts-showcase' ),
+						'type'              => 'string',
+						'default'           => 'include',
+						'enum'              => array( 'include', 'exclude' ),
+						'sanitize_callback' => 'spscase_sanitize_tax_mode',
+					),
+					'authors'   => array(
+						'description'       => __( 'Comma-separated list of author IDs or nicenames, or "all" to not filter by author.', 'scheduled-posts-showcase' ),
+						'type'              => 'string',
+						'default'           => '',
+						'sanitize_callback' => 'sanitize_text_field',
 					),
 					'order'     => array(
 						'description'       => __( 'Order of results (ASC or DESC).', 'scheduled-posts-showcase' ),
@@ -126,12 +164,98 @@ class SPSCASE_Rest_API {
 	/**
 	 * Validate post type parameter.
 	 *
+	 * Accepts a single slug, a comma-separated list or "all". An empty value
+	 * is valid and means "use the plugin settings".
+	 *
 	 * @param string $value Post type value.
 	 * @return bool True if valid.
 	 */
 	public static function validate_post_type( $value ) {
-		$post_type = get_post_type_object( $value );
-		return $post_type && $post_type->public;
+		$value = trim( (string) $value );
+
+		if ( '' === $value || 'all' === strtolower( $value ) ) {
+			return true;
+		}
+
+		foreach ( explode( ',', $value ) as $slug ) {
+			$post_type = get_post_type_object( sanitize_key( trim( $slug ) ) );
+
+			if ( ! $post_type || ! $post_type->public || 'attachment' === $post_type->name ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Validate taxonomy parameter.
+	 *
+	 * An empty value is valid and means "no taxonomy filter".
+	 *
+	 * @param string $value Taxonomy slug.
+	 * @return bool True if valid.
+	 */
+	public static function validate_taxonomy( $value ) {
+		$value = trim( (string) $value );
+
+		if ( '' === $value ) {
+			return true;
+		}
+
+		$taxonomy = get_taxonomy( $value );
+
+		return $taxonomy && $taxonomy->public && 'post_format' !== $taxonomy->name;
+	}
+
+	/**
+	 * Build the taxonomy filter from the request parameters.
+	 *
+	 * Categories and tags have their own shortcuts; any other taxonomy goes
+	 * through the taxonomy + terms pair. Values can be term IDs or slugs, or
+	 * the literal "all" for a taxonomy that does not filter.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return array {
+	 *     @type array $terms Taxonomy => list of term IDs.
+	 *     @type array $all   Taxonomies that do not filter.
+	 * }
+	 */
+	private static function parse_taxonomy_params( $request ) {
+		$filter = array(
+			'terms' => array(),
+			'all'   => array(),
+		);
+
+		$pairs = array(
+			'category' => trim( (string) $request->get_param( 'categories' ) ),
+			'post_tag' => trim( (string) $request->get_param( 'tags' ) ),
+		);
+
+		$taxonomy = trim( (string) $request->get_param( 'taxonomy' ) );
+		$terms    = trim( (string) $request->get_param( 'terms' ) );
+		if ( '' !== $taxonomy && '' !== $terms ) {
+			$pairs[ $taxonomy ] = $terms;
+		}
+
+		foreach ( $pairs as $slug => $value ) {
+			if ( '' === $value ) {
+				continue;
+			}
+
+			// "all" means that taxonomy does not filter.
+			if ( 'all' === strtolower( $value ) ) {
+				$filter['all'][] = $slug;
+				continue;
+			}
+
+			$term_ids = spscase_resolve_terms( $value, $slug );
+			if ( ! empty( $term_ids ) ) {
+				$filter['terms'][ $slug ] = $term_ids;
+			}
+		}
+
+		return $filter;
 	}
 
 	/**
@@ -157,15 +281,51 @@ class SPSCASE_Rest_API {
 
 		$settings = spscase_get_settings();
 
+		// Post types: the parameter wins, the settings are the fallback.
+		// post_type=all covers every public type, later ones included.
+		$post_type      = trim( (string) $post_type );
+		$post_types_all = ( 'all' === strtolower( $post_type ) );
+		$post_types     = ( '' !== $post_type && ! $post_types_all )
+			? spscase_validate_post_types( $post_type )
+			: $settings['post_types'];
+
+		// Content filters. An empty request means "use the plugin settings".
+		$taxonomy       = self::parse_taxonomy_params( $request );
+		$taxonomy_terms = $taxonomy['terms'];
+		$taxonomy_all   = $taxonomy['all'];
+
+		if ( empty( $taxonomy_terms ) && empty( $taxonomy_all ) ) {
+			$taxonomy_terms = $settings['taxonomy_terms'];
+			$taxonomy_all   = $settings['taxonomy_all'];
+		}
+
+		$authors     = trim( (string) $request->get_param( 'authors' ) );
+		$authors_all = ( 'all' === strtolower( $authors ) );
+
+		if ( $authors_all ) {
+			$authors = array();
+		} elseif ( '' !== $authors ) {
+			$authors = spscase_resolve_authors( $authors );
+		} else {
+			$authors     = $settings['authors'];
+			$authors_all = spscase_is_authors_all( $settings );
+		}
+
 		// Get posts.
 		$posts = SPSCASE_Query::get_posts(
 			array(
 				'count'          => $per_page,
-				'post_type'      => $post_type,
+				'post_types'     => $post_types,
+				'post_types_all' => $post_types_all,
 				'order'          => $order,
 				'show_image'     => in_array( 'image', $requested_fields, true ),
 				'image_size'     => $settings['image_size'],
 				'excerpt_length' => $settings['excerpt_length'],
+				'taxonomy_terms' => spscase_sanitize_taxonomy_terms( $taxonomy_terms, $post_types ),
+				'taxonomy_all'   => spscase_sanitize_taxonomy_all( $taxonomy_all, $post_types ),
+				'tax_mode'       => spscase_sanitize_tax_mode( $request->get_param( 'tax_mode' ) ),
+				'authors'        => spscase_sanitize_id_list( $authors ),
+				'authors_all'    => $authors_all,
 			)
 		);
 

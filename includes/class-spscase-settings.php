@@ -43,7 +43,7 @@ class SPSCASE_Settings {
 	public static function add_menu_page() {
 		add_theme_page(
 			__( 'Scheduled Posts Showcase', 'scheduled-posts-showcase' ),
-			__( 'Future Posts', 'scheduled-posts-showcase' ),
+			__( 'Scheduled Posts', 'scheduled-posts-showcase' ),
 			'manage_options',
 			self::PAGE_SLUG,
 			array( __CLASS__, 'render_page' )
@@ -85,11 +85,11 @@ class SPSCASE_Settings {
 			'spscase_display_section'
 		);
 
-		// Post type field.
+		// Post types field.
 		add_settings_field(
-			'spscase_post_type',
-			__( 'Post type', 'scheduled-posts-showcase' ),
-			array( __CLASS__, 'render_post_type_field' ),
+			'spscase_post_types',
+			__( 'Post types', 'scheduled-posts-showcase' ),
+			array( __CLASS__, 'render_post_types_field' ),
 			self::PAGE_SLUG,
 			'spscase_display_section'
 		);
@@ -155,6 +155,32 @@ class SPSCASE_Settings {
 			array( __CLASS__, 'render_show_categories_field' ),
 			self::PAGE_SLUG,
 			'spscase_display_section'
+		);
+
+		// Content Filters Section.
+		add_settings_section(
+			'spscase_filters_section',
+			__( 'Content filters', 'scheduled-posts-showcase' ),
+			array( __CLASS__, 'render_filters_section' ),
+			self::PAGE_SLUG
+		);
+
+		// Taxonomy terms field.
+		add_settings_field(
+			'spscase_taxonomy_terms',
+			__( 'Taxonomies', 'scheduled-posts-showcase' ),
+			array( __CLASS__, 'render_taxonomy_terms_field' ),
+			self::PAGE_SLUG,
+			'spscase_filters_section'
+		);
+
+		// Authors field.
+		add_settings_field(
+			'spscase_authors',
+			__( 'Authors', 'scheduled-posts-showcase' ),
+			array( __CLASS__, 'render_authors_field' ),
+			self::PAGE_SLUG,
+			'spscase_filters_section'
 		);
 
 		// Appearance Section.
@@ -299,11 +325,38 @@ class SPSCASE_Settings {
 			$sanitized['count'] = 20;
 		}
 
-		// Post type.
-		$post_types             = array_keys( self::get_post_types() );
-		$sanitized['post_type'] = isset( $input['post_type'] ) && in_array( $input['post_type'], $post_types, true )
-			? $input['post_type']
-			: $defaults['post_type'];
+		// Post types. The legacy single key is kept in sync with the first one.
+		$sanitized['post_types']     = spscase_validate_post_types(
+			isset( $input['post_types'] ) ? $input['post_types'] : $defaults['post_types']
+		);
+		$sanitized['post_type']      = $sanitized['post_types'][0];
+		$sanitized['post_types_all'] = ! empty( $input['post_types_all'] );
+
+		// Taxonomy filter, validated against the taxonomies of the saved post
+		// types. The ticked terms are kept even when the taxonomy is set to
+		// "any", so unticking that box brings the selection back.
+		$sanitized['taxonomy_terms'] = isset( $input['taxonomy_terms'] )
+			? spscase_sanitize_taxonomy_terms( $input['taxonomy_terms'], $sanitized['post_types'] )
+			: array();
+
+		$sanitized['taxonomy_all'] = isset( $input['taxonomy_all'] )
+			? spscase_sanitize_taxonomy_all( $input['taxonomy_all'], $sanitized['post_types'] )
+			: array();
+
+		// Taxonomy filter mode.
+		$sanitized['tax_mode'] = isset( $input['tax_mode'] )
+			? spscase_sanitize_tax_mode( $input['tax_mode'] )
+			: $defaults['tax_mode'];
+
+		// Authors, validated against the users offered in the selector.
+		$sanitized['authors']     = array();
+		$sanitized['authors_all'] = ! empty( $input['authors_all'] );
+		if ( ! empty( $input['authors'] ) ) {
+			$available            = array_keys( spscase_get_author_options() );
+			$sanitized['authors'] = array_values(
+				array_intersect( spscase_sanitize_id_list( $input['authors'] ), $available )
+			);
+		}
 
 		// Order.
 		$sanitized['order'] = isset( $input['order'] ) && 'DESC' === strtoupper( $input['order'] )
@@ -397,26 +450,13 @@ class SPSCASE_Settings {
 	/**
 	 * Get available public post types.
 	 *
+	 * Thin wrapper kept for backwards compatibility: the list now lives in
+	 * spscase_get_post_type_options() so every surface shares it.
+	 *
 	 * @return array Post types with slug => label.
 	 */
 	public static function get_post_types() {
-		$post_types = get_post_types( array( 'public' => true ), 'objects' );
-		$options    = array();
-
-		foreach ( $post_types as $post_type ) {
-			// Skip attachments.
-			if ( 'attachment' === $post_type->name ) {
-				continue;
-			}
-			$options[ $post_type->name ] = $post_type->labels->singular_name;
-		}
-
-		/**
-		 * Filter available post types in settings.
-		 *
-		 * @param array $options Post types array (slug => label).
-		 */
-		return apply_filters( 'spscase_post_types', $options );
+		return spscase_get_post_type_options();
 	}
 
 	/**
@@ -472,6 +512,15 @@ class SPSCASE_Settings {
 	}
 
 	/**
+	 * Render content filters section description.
+	 *
+	 * @return void
+	 */
+	public static function render_filters_section() {
+		echo '<p>' . esc_html__( 'Narrow down which scheduled posts are listed. Every filter starts on "any", so nothing is filtered until you untick one and pick what you want.', 'scheduled-posts-showcase' ) . '</p>';
+	}
+
+	/**
 	 * Render visibility section description.
 	 *
 	 * @return void
@@ -524,26 +573,124 @@ class SPSCASE_Settings {
 	}
 
 	/**
-	 * Render post type field.
+	 * Render one checkbox picker.
+	 *
+	 * Post types, every taxonomy and authors go through here so they cannot
+	 * drift apart: same "all of them" box, same select all / none shortcut and
+	 * same grid. Echoes its markup rather than returning it, so every value is
+	 * escaped where it is printed.
+	 *
+	 * @param array $args {
+	 *     @type string $name        Full input name for the list items.
+	 *     @type array  $items       value => label, in display order.
+	 *     @type array  $selected    Currently ticked values.
+	 *     @type string $item_class  Extra class for each item checkbox.
+	 *     @type string $all_name    Input name for the "all of them" box, '' when there is none.
+	 *     @type bool   $all_checked Whether that box is ticked.
+	 *     @type string $all_label   Its label.
+	 *     @type string $all_note    One line under it explaining what it covers.
+	 *     @type string $legend      Group label. Visible unless $legend_hidden.
+	 *     @type bool   $legend_hidden Whether the legend is only for screen readers.
+	 *     @type string $class       Extra class for the wrapper.
+	 *     @type string $post_types  Comma-separated post types the group belongs to.
+	 * }
+	 * @return void
+	 */
+	private static function render_picker( $args ) {
+		$args = wp_parse_args(
+			$args,
+			array(
+				'name'          => '',
+				'items'         => array(),
+				'selected'      => array(),
+				'item_class'    => '',
+				'all_name'      => '',
+				'all_checked'   => false,
+				'all_label'     => '',
+				'all_note'      => '',
+				'legend'        => '',
+				'legend_hidden' => false,
+				'class'         => '',
+				'post_types'    => '',
+			)
+		);
+
+		if ( '' === $args['name'] || empty( $args['items'] ) ) {
+			return;
+		}
+
+		$selected = array_map( 'strval', (array) $args['selected'] );
+		?>
+		<fieldset class="sps-picker <?php echo esc_attr( $args['class'] ); ?>" data-post-types="<?php echo esc_attr( $args['post_types'] ); ?>">
+			<legend class="<?php echo $args['legend_hidden'] ? 'screen-reader-text' : ''; ?>">
+				<?php echo esc_html( $args['legend'] ); ?>
+			</legend>
+
+			<?php if ( '' !== $args['all_name'] ) : ?>
+				<label class="sps-picker-all">
+					<input
+						type="checkbox"
+						class="sps-picker-all-checkbox"
+						name="<?php echo esc_attr( $args['all_name'] ); ?>"
+						value="1"
+						<?php checked( $args['all_checked'] ); ?>
+					>
+					<strong><?php echo esc_html( $args['all_label'] ); ?></strong>
+					<?php if ( '' !== $args['all_note'] ) : ?>
+						<span class="description"><?php echo esc_html( $args['all_note'] ); ?></span>
+					<?php endif; ?>
+				</label>
+			<?php endif; ?>
+
+			<p class="sps-picker-bulk">
+				<button type="button" class="sps-picker-select-all"><?php esc_html_e( 'Select all', 'scheduled-posts-showcase' ); ?></button>
+				<span aria-hidden="true">|</span>
+				<button type="button" class="sps-picker-select-none"><?php esc_html_e( 'Deselect all', 'scheduled-posts-showcase' ); ?></button>
+			</p>
+
+			<div class="sps-picker-grid">
+				<?php foreach ( $args['items'] as $value => $label ) : ?>
+					<label>
+						<input
+							type="checkbox"
+							class="<?php echo esc_attr( $args['item_class'] ); ?>"
+							name="<?php echo esc_attr( $args['name'] ); ?>"
+							value="<?php echo esc_attr( $value ); ?>"
+							<?php checked( in_array( (string) $value, $selected, true ) ); ?>
+						>
+						<?php echo esc_html( $label ); ?>
+					</label>
+				<?php endforeach; ?>
+			</div>
+		</fieldset>
+		<?php
+	}
+
+	/**
+	 * Render post types field.
 	 *
 	 * @return void
 	 */
-	public static function render_post_type_field() {
-		$settings   = spscase_get_settings();
-		$post_types = self::get_post_types();
+	public static function render_post_types_field() {
+		$settings = spscase_get_settings();
+
+		self::render_picker(
+			array(
+				'name'          => self::OPTION_NAME . '[post_types][]',
+				'items'         => self::get_post_types(),
+				'selected'      => $settings['post_types'],
+				'item_class'    => 'sps-post-type-checkbox',
+				'all_name'      => self::OPTION_NAME . '[post_types_all]',
+				'all_checked'   => ! empty( $settings['post_types_all'] ),
+				'all_label'     => __( 'All content types', 'scheduled-posts-showcase' ),
+				'all_note'      => __( 'Including any registered later, which means a plugin you install tomorrow starts being listed on its own. Off by default for that reason: tick it only if that is what you want.', 'scheduled-posts-showcase' ),
+				'legend'        => __( 'Post types', 'scheduled-posts-showcase' ),
+				'legend_hidden' => true,
+			)
+		);
 		?>
-		<select
-			id="spscase_post_type"
-			name="<?php echo esc_attr( self::OPTION_NAME ); ?>[post_type]"
-		>
-			<?php foreach ( $post_types as $slug => $label ) : ?>
-				<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $settings['post_type'], $slug ); ?>>
-					<?php echo esc_html( $label ); ?>
-				</option>
-			<?php endforeach; ?>
-		</select>
 		<p class="description">
-			<?php esc_html_e( 'Select which post type to display scheduled posts from.', 'scheduled-posts-showcase' ); ?>
+			<?php esc_html_e( 'Which content to list, mixed in the same list. With nothing ticked, posts are listed.', 'scheduled-posts-showcase' ); ?>
 		</p>
 		<?php
 	}
@@ -703,6 +850,144 @@ class SPSCASE_Settings {
 		</label>
 		<p class="description">
 			<?php esc_html_e( 'Only applies to posts with categories.', 'scheduled-posts-showcase' ); ?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Build the taxonomy map for the filter selectors.
+	 *
+	 * Every public taxonomy of every available post type is rendered, each one
+	 * tagged with the post types it belongs to, so the admin script can show
+	 * only the relevant ones as the post type checkboxes change without
+	 * needing to save first.
+	 *
+	 * @return array Taxonomies as slug => array( label, post_types ).
+	 */
+	private static function get_taxonomy_map() {
+		$map = array();
+
+		foreach ( array_keys( self::get_post_types() ) as $post_type ) {
+			foreach ( spscase_get_taxonomy_options( array( $post_type ) ) as $taxonomy => $label ) {
+				if ( ! isset( $map[ $taxonomy ] ) ) {
+					$map[ $taxonomy ] = array(
+						'label'      => $label,
+						'post_types' => array(),
+					);
+				}
+				$map[ $taxonomy ]['post_types'][] = $post_type;
+			}
+		}
+
+		return $map;
+	}
+
+	/**
+	 * Render taxonomy terms field.
+	 *
+	 * @return void
+	 */
+	public static function render_taxonomy_terms_field() {
+		$settings = spscase_get_settings();
+		$saved    = $settings['taxonomy_terms'];
+		$map      = self::get_taxonomy_map();
+
+		if ( empty( $map ) ) {
+			echo '<p class="description">' . esc_html__( 'None of the available post types has public taxonomies.', 'scheduled-posts-showcase' ) . '</p>';
+			return;
+		}
+
+		foreach ( $map as $taxonomy => $data ) {
+			$terms = spscase_get_term_options( $taxonomy );
+
+			if ( empty( $terms ) ) {
+				printf(
+					'<fieldset class="sps-picker sps-taxonomy-filter" data-post-types="%1$s"><legend>%2$s</legend><p class="description">%3$s</p></fieldset>',
+					esc_attr( implode( ',', $data['post_types'] ) ),
+					esc_html( $data['label'] ),
+					esc_html__( 'No terms created yet.', 'scheduled-posts-showcase' )
+				);
+				continue;
+			}
+
+			self::render_picker(
+				array(
+					'name'        => self::OPTION_NAME . '[taxonomy_terms][' . $taxonomy . '][]',
+					'items'       => $terms,
+					'selected'    => isset( $saved[ $taxonomy ] ) ? $saved[ $taxonomy ] : array(),
+					'item_class'  => 'sps-term-checkbox',
+					'all_name'    => self::OPTION_NAME . '[taxonomy_all][' . $taxonomy . ']',
+					'all_checked' => spscase_is_taxonomy_all( $settings, $taxonomy ),
+					/* translators: %s: taxonomy name, for example Categories. */
+					'all_label'   => sprintf( __( 'Any %s', 'scheduled-posts-showcase' ), spscase_get_taxonomy_singular( $taxonomy, $data['label'] ) ),
+					'all_note'    => __( 'This taxonomy does not filter, so terms created later are covered too. Untick it to list only certain terms.', 'scheduled-posts-showcase' ),
+					'legend'      => $data['label'],
+					'class'       => 'sps-taxonomy-filter',
+					'post_types'  => implode( ',', $data['post_types'] ),
+				)
+			);
+		}
+		?>
+
+		<fieldset class="sps-tax-mode">
+			<legend><?php esc_html_e( 'With the terms checked above:', 'scheduled-posts-showcase' ); ?></legend>
+			<label>
+				<input
+					type="radio"
+					name="<?php echo esc_attr( self::OPTION_NAME ); ?>[tax_mode]"
+					value="include"
+					<?php checked( $settings['tax_mode'], 'include' ); ?>
+				>
+				<?php esc_html_e( 'Show only the posts in those terms', 'scheduled-posts-showcase' ); ?>
+			</label>
+			<label>
+				<input
+					type="radio"
+					name="<?php echo esc_attr( self::OPTION_NAME ); ?>[tax_mode]"
+					value="exclude"
+					<?php checked( $settings['tax_mode'], 'exclude' ); ?>
+				>
+				<?php esc_html_e( 'Hide the posts in those terms', 'scheduled-posts-showcase' ); ?>
+			</label>
+		</fieldset>
+
+		<p class="description">
+			<?php esc_html_e( 'Within one taxonomy any ticked term matches; when you tick terms of different taxonomies, a post has to match all of them.', 'scheduled-posts-showcase' ); ?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Render authors field.
+	 *
+	 * @return void
+	 */
+	public static function render_authors_field() {
+		$settings = spscase_get_settings();
+		$authors  = spscase_get_author_options();
+
+		if ( empty( $authors ) ) {
+			echo '<p class="description">' . esc_html__( 'No authors available.', 'scheduled-posts-showcase' ) . '</p>';
+			return;
+		}
+
+		self::render_picker(
+			array(
+				'name'          => self::OPTION_NAME . '[authors][]',
+				'items'         => $authors,
+				'selected'      => $settings['authors'],
+				'all_name'      => self::OPTION_NAME . '[authors_all]',
+				'all_checked'   => spscase_is_authors_all( $settings ),
+				'all_label'     => __( 'Any author', 'scheduled-posts-showcase' ),
+				'all_note'      => __( 'Authors do not filter, so users added later are covered too. Untick it to list only certain authors.', 'scheduled-posts-showcase' ),
+				'legend'        => __( 'Authors', 'scheduled-posts-showcase' ),
+				'legend_hidden' => true,
+				'class'         => 'sps-authors-filter',
+			)
+		);
+		?>
+		<p class="description">
+			<?php esc_html_e( 'Only the posts written by the authors you tick are listed.', 'scheduled-posts-showcase' ); ?>
 		</p>
 		<?php
 	}

@@ -136,6 +136,129 @@
 }
 
 /* ==========================================================================
+   Content Filters
+   ========================================================================== */
+
+/*
+ * Explicit width, not max-width: the filters live in their own form-table,
+ * where the cell would otherwise shrink to the minimum width of the grid and
+ * leave a single narrow column.
+ */
+.sps-picker,
+.sps-tax-mode {
+	border: 0;
+	margin: 0 0 18px;
+	padding: 0;
+	width: 640px;
+	max-width: 100%;
+	box-sizing: border-box;
+}
+
+.sps-picker > legend {
+	font-weight: 600;
+	padding: 0;
+	margin-bottom: 6px;
+}
+
+/* "All of them" box: it also covers whatever is registered or created later,
+ * so it sits apart from the list it overrides instead of reading as one more
+ * item of it. */
+.sps-picker-all {
+	display: block;
+	margin-bottom: 6px;
+	padding-bottom: 8px;
+	border-bottom: 1px solid #dcdcde;
+}
+
+.sps-picker-all .description {
+	display: block;
+	margin: 2px 0 0 24px;
+}
+
+/* Select all / none. Plain links, not buttons: it is a shortcut for ticking,
+ * nothing is saved until the form is submitted. */
+.sps-picker-bulk {
+	margin: 0 0 4px;
+	font-size: 12px;
+}
+
+.sps-picker-bulk button {
+	background: none;
+	border: 0;
+	padding: 0;
+	color: #2271b1;
+	cursor: pointer;
+	font-size: inherit;
+	text-decoration: underline;
+}
+
+.sps-picker-bulk button:hover,
+.sps-picker-bulk button:focus {
+	color: #135e96;
+}
+
+.sps-picker-bulk button[disabled] {
+	color: #8c8f94;
+	cursor: default;
+	text-decoration: none;
+}
+
+.sps-picker-bulk span {
+	color: #8c8f94;
+	margin: 0 6px;
+}
+
+/* Checkbox grid: as many columns as fit, scroll when the list is long. */
+.sps-picker-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+	gap: 2px 20px;
+	max-height: 220px;
+	overflow-y: auto;
+	padding: 10px 12px;
+	border: 1px solid #dcdcde;
+	border-radius: 3px;
+	background: #fff;
+}
+
+.sps-picker-grid label {
+	display: block;
+	line-height: 1.6;
+}
+
+/*
+ * While "all of them" is ticked the individual boxes decide nothing, so they
+ * are dimmed and made unclickable. Deliberately not the disabled attribute: a
+ * disabled checkbox is not posted, so ticking the box and saving would wipe
+ * the selection underneath, which has to survive for when it is unticked.
+ */
+.sps-picker-disabled {
+	opacity: 0.5;
+	pointer-events: none;
+}
+
+.sps-picker .description {
+	margin: 0;
+}
+
+.sps-tax-mode {
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 3px;
+	padding: 10px 12px;
+}
+
+.sps-tax-mode legend {
+	font-weight: 600;
+	padding: 0 4px;
+}
+
+.sps-tax-mode label {
+	display: block;
+	line-height: 1.8;
+}
+
+/* ==========================================================================
    Color Picker
    ========================================================================== */
 
@@ -225,6 +348,23 @@
 /* ==========================================================================
    Widget Form Styles (Legacy Widget in Block Editor)
    ========================================================================== */
+
+/* Pickers inside the widget form: same markup as the settings page, but the
+ * sidebar is narrow, so no fixed width and a shorter grid. */
+.sps-widget-picker {
+	width: auto;
+	margin-bottom: 12px;
+}
+
+.sps-widget-picker .sps-picker-grid {
+	max-height: 160px;
+}
+
+.sps-widget-picker small {
+	display: block;
+	margin-top: 4px;
+	color: #646970;
+}
 
 /* Widget icon selector grid */
 .sps-widget-icons {

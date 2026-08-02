@@ -23,12 +23,16 @@
 	var TextareaControl = wp.components.TextareaControl;
 	var ToggleControl = wp.components.ToggleControl;
 	var SelectControl = wp.components.SelectControl;
+	var CheckboxControl = wp.components.CheckboxControl;
+	var RadioControl = wp.components.RadioControl;
 	var RangeControl = wp.components.RangeControl;
 	var Button = wp.components.Button;
 
 	// Get localized data.
 	var config = window.spscaseBlock || {};
 	var postTypes = config.postTypes || [];
+	var taxonomies = config.taxonomies || [];
+	var authors = config.authors || [];
 	var icons = config.icons || [];
 	var headingTags = config.headingTags || {};
 	var imageSizes = config.imageSizes || [
@@ -89,6 +93,98 @@
 	}
 
 	/**
+	 * Resolve the post types in play for a block.
+	 *
+	 * An empty postTypes array means the block was inserted before 1.3.0, or
+	 * the editor has not touched the selection yet, so the legacy single
+	 * attribute is used.
+	 *
+	 * @param {Object} attributes Block attributes.
+	 * @return {Array} Post type slugs.
+	 */
+	function getSelectedPostTypes( attributes ) {
+		if ( attributes.postTypes && attributes.postTypes.length ) {
+			return attributes.postTypes;
+		}
+
+		return attributes.postType ? [ attributes.postType ] : [];
+	}
+
+	/**
+	 * One checkbox picker: an "all of them" box, select all / none, and the
+	 * list itself, dimmed while the "all" box decides for it.
+	 *
+	 * Mirrors the settings page, so both screens read the same way.
+	 *
+	 * @param {Object} props Picker props.
+	 * @return {Object} Element.
+	 */
+	function Picker( props ) {
+		var values = props.values || [];
+		var allOn = !! props.allChecked;
+
+		function setValues( next ) {
+			props.onChange( next );
+		}
+
+		var children = [];
+
+		children.push( el( CheckboxControl, {
+			key: 'all',
+			className: 'sps-picker-all',
+			label: props.allLabel,
+			help: props.allHelp,
+			checked: allOn,
+			__nextHasNoMarginBottom: true,
+			onChange: props.onAllChange
+		} ) );
+
+		children.push( el( 'p', { key: 'bulk', className: 'sps-picker-bulk' },
+			el( Button, {
+				variant: 'link',
+				disabled: allOn,
+				onClick: function() {
+					setValues( props.options.map( function( option ) { return option.value; } ) );
+				}
+			}, i18n.selectAll || 'Select all' ),
+			el( 'span', { 'aria-hidden': true, style: { margin: '0 6px', color: '#8c8f94' } }, '|' ),
+			el( Button, {
+				variant: 'link',
+				disabled: allOn,
+				onClick: function() { setValues( [] ); }
+			}, i18n.deselectAll || 'Deselect all' )
+		) );
+
+		children.push( el( 'div', {
+			key: 'grid',
+			style: allOn ? { opacity: 0.5, pointerEvents: 'none' } : null
+		}, props.options.map( function( option ) {
+			return el( CheckboxControl, {
+				key: option.value,
+				label: option.label,
+				checked: values.indexOf( option.value ) !== -1,
+				__nextHasNoMarginBottom: true,
+				onChange: function( checked ) {
+					var next = values.filter( function( value ) {
+						return value !== option.value;
+					} );
+
+					if ( checked ) {
+						next.push( option.value );
+					}
+
+					setValues( next );
+				}
+			} );
+		} ) ) );
+
+		return el( 'div', { style: { marginBottom: '20px' } },
+			el( 'p', { className: 'components-base-control__label', style: { marginBottom: '8px' } }, props.label ),
+			children
+		);
+	}
+
+	/**
 	 * Register the block.
 	 *
 	 * Metadata comes from block.json; only edit/save are defined here.
@@ -101,6 +197,7 @@
 			var attributes = props.attributes;
 			var setAttributes = props.setAttributes;
 			var blockProps = useBlockProps();
+			var selectedPostTypes = getSelectedPostTypes( attributes );
 
 			// Build inspector controls.
 			var inspectorPanels = [];
@@ -115,11 +212,22 @@
 						min: 1,
 						max: 20
 					} ),
-					el( SelectControl, {
-						label: i18n.postType || 'Post type',
-						value: attributes.postType,
+					el( Picker, {
+						label: i18n.postTypes || 'Post types',
 						options: postTypes,
-						onChange: function( value ) { setAttributes( { postType: value } ); }
+						values: selectedPostTypes,
+						allChecked: !! attributes.postTypesAll,
+						allLabel: i18n.allPostTypes || 'All content types',
+						allHelp: i18n.allPostTypesHelp || 'Including any registered later.',
+						onAllChange: function( checked ) { setAttributes( { postTypesAll: checked } ); },
+						onChange: function( next ) {
+							setAttributes( {
+								postTypes: next,
+								// Keep the legacy attribute meaningful for
+								// anything still reading it.
+								postType: next.length ? next[ 0 ] : attributes.postType
+							} );
+						}
 					} ),
 					el( SelectControl, {
 						label: i18n.order || 'Order',
@@ -158,6 +266,102 @@
 					} )
 				)
 			);
+
+			// Content Filters Panel. Only the taxonomies of the selected post
+			// types are offered, and only if they have terms to pick from.
+			var filterControls = [];
+			var hasCheckedTerms = false;
+
+			taxonomies.forEach( function( taxonomy ) {
+				var belongs = taxonomy.postTypes.some( function( postType ) {
+					return selectedPostTypes.indexOf( postType ) !== -1;
+				} );
+
+				if ( ! belongs || ! taxonomy.terms.length ) {
+					return;
+				}
+
+				var current = ( ( attributes.taxonomyTerms && attributes.taxonomyTerms[ taxonomy.slug ] ) || [] ).map( String );
+				var taxonomyAll = attributes.taxonomyAll || [];
+				var isAll = taxonomyAll.indexOf( taxonomy.slug ) !== -1;
+
+				hasCheckedTerms = hasCheckedTerms || ( ! isAll && current.length > 0 );
+
+				filterControls.push(
+					el( Picker, {
+						key: 'taxonomy-' + taxonomy.slug,
+						label: taxonomy.label,
+						options: taxonomy.terms,
+						values: current,
+						allChecked: isAll,
+						allLabel: ( i18n.anyTerm || 'Any %s' ).replace( '%s', taxonomy.singular || taxonomy.label ),
+						allHelp: i18n.anyTermHelp || 'Does not filter, terms created later included.',
+						onAllChange: function( checked ) {
+							var next = taxonomyAll.filter( function( slug ) {
+								return slug !== taxonomy.slug;
+							} );
+
+							if ( checked ) {
+								next.push( taxonomy.slug );
+							}
+
+							setAttributes( { taxonomyAll: next } );
+						},
+						onChange: function( values ) {
+							var next = Object.assign( {}, attributes.taxonomyTerms || {} );
+
+							if ( values.length ) {
+								next[ taxonomy.slug ] = values.map( Number );
+							} else {
+								delete next[ taxonomy.slug ];
+							}
+
+							setAttributes( { taxonomyTerms: next } );
+						}
+					} )
+				);
+			} );
+
+			// The include/exclude choice only means something once a term is checked.
+			if ( hasCheckedTerms ) {
+				filterControls.push( el( RadioControl, {
+					key: 'tax-mode',
+					label: i18n.taxMode || 'With the terms checked above:',
+					selected: attributes.taxMode,
+					options: [
+						{ value: 'include', label: i18n.taxModeInclude || 'Show only the posts in those terms' },
+						{ value: 'exclude', label: i18n.taxModeExclude || 'Hide the posts in those terms' }
+					],
+					onChange: function( value ) { setAttributes( { taxMode: value } ); }
+				} ) );
+			}
+
+			if ( authors.length ) {
+				filterControls.push(
+					el( Picker, {
+						key: 'authors',
+						label: i18n.authors || 'Authors',
+						options: authors,
+						values: ( attributes.authors || [] ).map( String ),
+						allChecked: !! attributes.authorsAll,
+						allLabel: i18n.anyAuthor || 'Any author',
+						allHelp: i18n.anyAuthorHelp || 'Does not filter, users added later included.',
+						onAllChange: function( checked ) { setAttributes( { authorsAll: checked } ); },
+						onChange: function( values ) {
+							setAttributes( { authors: values.map( Number ) } );
+						}
+					} )
+				);
+			}
+
+			if ( filterControls.length ) {
+				inspectorPanels.push(
+					el( PanelBody, { title: i18n.contentFilters || 'Content filters', initialOpen: false, key: 'filters' },
+						el( 'p', { style: { marginTop: 0 } }, i18n.contentFiltersHelp || 'Leave everything unselected to use the filters from the global settings.' ),
+						filterControls
+					)
+				);
+			}
 
 			// Appearance Panel.
 			inspectorPanels.push(

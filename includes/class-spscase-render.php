@@ -179,13 +179,23 @@ class SPSCASE_Render {
 			<span class="sps-scheduled-title"><?php echo esc_html( $post_data['title'] ); ?></span>
 			<?php
 
-			// Date.
+			// Date. When the format is relative ("in 3 days"), the absolute date
+			// goes in the title attribute so it is still one hover away.
 			if ( ! empty( $settings['show_date'] ) ) {
-				printf(
-					'<time class="sps-scheduled-date" datetime="%s">%s</time>',
-					esc_attr( $post_data['date_iso'] ),
-					esc_html( $post_data['date_formatted'] )
-				);
+				if ( ! empty( $post_data['date_is_relative'] ) && ! empty( $post_data['date_absolute'] ) ) {
+					printf(
+						'<time class="sps-scheduled-date" datetime="%1$s" title="%2$s">%3$s</time>',
+						esc_attr( $post_data['date_iso'] ),
+						esc_attr( $post_data['date_absolute'] ),
+						esc_html( $post_data['date_formatted'] )
+					);
+				} else {
+					printf(
+						'<time class="sps-scheduled-date" datetime="%1$s">%2$s</time>',
+						esc_attr( $post_data['date_iso'] ),
+						esc_html( $post_data['date_formatted'] )
+					);
+				}
 			}
 
 			// Excerpt.

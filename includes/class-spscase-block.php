@@ -107,6 +107,12 @@ class SPSCASE_Block {
 		return array(
 			'count'          => array( 'default' => (int) $settings['count'] ),
 			'postType'       => array( 'default' => (string) $settings['post_type'] ),
+			// Content filters keep their empty block.json defaults on purpose:
+			// an empty value means "inherit the global setting", which is also
+			// what blocks inserted before 1.3.0 carry in their markup.
+			'taxMode'        => array( 'default' => (string) $settings['tax_mode'] ),
+			'postTypesAll'   => array( 'default' => (bool) $settings['post_types_all'] ),
+			'authorsAll'     => array( 'default' => spscase_is_authors_all( $settings ) ),
 			'order'          => array( 'default' => (string) $settings['order'] ),
 			'showImage'      => array( 'default' => (bool) $settings['show_image'] ),
 			'imageSize'      => array( 'default' => (string) $settings['image_size'] ),
@@ -164,11 +170,52 @@ class SPSCASE_Block {
 			);
 		}
 
+		// Taxonomies of every available post type, each one tagged with the
+		// post types it belongs to so the inspector can show only the relevant
+		// ones as the post type selection changes.
+		$taxonomy_options = array();
+		foreach ( $post_type_options as $post_type_option ) {
+			$post_type = $post_type_option['value'];
+
+			foreach ( spscase_get_taxonomy_options( array( $post_type ) ) as $taxonomy => $label ) {
+				if ( ! isset( $taxonomy_options[ $taxonomy ] ) ) {
+					$terms = array();
+					foreach ( spscase_get_term_options( $taxonomy ) as $term_id => $term_name ) {
+						$terms[] = array(
+							'value' => (string) $term_id,
+							'label' => $term_name,
+						);
+					}
+
+					$taxonomy_options[ $taxonomy ] = array(
+						'slug'      => $taxonomy,
+						'label'     => $label,
+						'singular'  => spscase_get_taxonomy_singular( $taxonomy, $label ),
+						'postTypes' => array(),
+						'terms'     => $terms,
+					);
+				}
+
+				$taxonomy_options[ $taxonomy ]['postTypes'][] = $post_type;
+			}
+		}
+
+		// Authors for the SelectControl.
+		$author_options = array();
+		foreach ( spscase_get_author_options() as $author_id => $author_name ) {
+			$author_options[] = array(
+				'value' => (string) $author_id,
+				'label' => $author_name,
+			);
+		}
+
 		wp_localize_script(
 			$handle,
 			'spscaseBlock',
 			array(
 				'postTypes'   => $post_type_options,
+				'taxonomies'  => array_values( $taxonomy_options ),
+				'authors'     => $author_options,
 				'icons'       => spscase_get_available_icons(),
 				'headingTags' => spscase_get_heading_tags(),
 				'imageSizes'  => $image_size_options,
@@ -181,6 +228,23 @@ class SPSCASE_Block {
 					'additionalContent'  => __( 'Additional content', 'scheduled-posts-showcase' ),
 					'count'              => __( 'Number of posts', 'scheduled-posts-showcase' ),
 					'postType'           => __( 'Post type', 'scheduled-posts-showcase' ),
+					'postTypes'          => __( 'Post types', 'scheduled-posts-showcase' ),
+					'allPostTypes'       => __( 'All content types', 'scheduled-posts-showcase' ),
+					'allPostTypesHelp'   => __( 'Including any registered later, which means a plugin you install tomorrow starts being listed on its own.', 'scheduled-posts-showcase' ),
+					/* translators: %s: taxonomy name, for example Categories. */
+					'anyTerm'            => __( 'Any %s', 'scheduled-posts-showcase' ),
+					'anyTermHelp'        => __( 'Does not filter, terms created later included.', 'scheduled-posts-showcase' ),
+					'anyAuthor'          => __( 'Any author', 'scheduled-posts-showcase' ),
+					'anyAuthorHelp'      => __( 'Does not filter, users added later included.', 'scheduled-posts-showcase' ),
+					'selectAll'          => __( 'Select all', 'scheduled-posts-showcase' ),
+					'deselectAll'        => __( 'Deselect all', 'scheduled-posts-showcase' ),
+					'contentFilters'     => __( 'Content filters', 'scheduled-posts-showcase' ),
+					'contentFiltersHelp' => __( 'Nothing checked here means this block uses the filters from the global settings.', 'scheduled-posts-showcase' ),
+					'taxMode'            => __( 'With the terms checked above:', 'scheduled-posts-showcase' ),
+					'taxModeInclude'     => __( 'Show only the posts in those terms', 'scheduled-posts-showcase' ),
+					'taxModeExclude'     => __( 'Hide the posts in those terms', 'scheduled-posts-showcase' ),
+					'authors'            => __( 'Authors', 'scheduled-posts-showcase' ),
+					'authorsHelp'        => __( 'Nothing checked means every author.', 'scheduled-posts-showcase' ),
 					'order'              => __( 'Order', 'scheduled-posts-showcase' ),
 					'orderAsc'           => __( 'Ascending (next first)', 'scheduled-posts-showcase' ),
 					'orderDesc'          => __( 'Descending (furthest first)', 'scheduled-posts-showcase' ),
@@ -202,7 +266,7 @@ class SPSCASE_Block {
 					'containerCard'      => __( 'Card', 'scheduled-posts-showcase' ),
 					'containerMinimal'   => __( 'Minimal', 'scheduled-posts-showcase' ),
 					'customClass'        => __( 'Extra CSS class', 'scheduled-posts-showcase' ),
-					'customClassHelp'    => __( 'Adds the class to this block container. Space-separated. The CSS itself must be written in your theme or in Customize > Additional CSS. Added on top of the global class set in Appearance > Future Posts.', 'scheduled-posts-showcase' ),
+					'customClassHelp'    => __( 'Adds the class to this block container. Space-separated. The CSS itself must be written in your theme or in Customize > Additional CSS. Added on top of the global class set in Appearance > Scheduled Posts.', 'scheduled-posts-showcase' ),
 					'footer'             => __( 'Footer HTML', 'scheduled-posts-showcase' ),
 					'footerPlaceholder'  => __( "Add a call to action or additional text (optional).\nAllowed HTML: <a>, <strong>, <em>, <br>, <span>, <p>", 'scheduled-posts-showcase' ),
 					'noPostsMessage'     => __( 'No posts message', 'scheduled-posts-showcase' ),
@@ -226,10 +290,39 @@ class SPSCASE_Block {
 
 		$settings = spscase_get_settings();
 
+		// Post types: the multi value wins, and the single legacy attribute is
+		// the fallback for blocks inserted before 1.3.0.
+		$post_types = ! empty( $attributes['postTypes'] )
+			? spscase_validate_post_types( $attributes['postTypes'] )
+			: spscase_validate_post_types( isset( $attributes['postType'] ) ? $attributes['postType'] : $settings['post_types'] );
+
+		// Empty content filters mean "inherit the global setting".
+		$taxonomy_terms = ! empty( $attributes['taxonomyTerms'] )
+			? $attributes['taxonomyTerms']
+			: $settings['taxonomy_terms'];
+
+		$taxonomy_all = isset( $attributes['taxonomyAll'] )
+			? $attributes['taxonomyAll']
+			: $settings['taxonomy_all'];
+
+		$authors = ! empty( $attributes['authors'] )
+			? $attributes['authors']
+			: $settings['authors'];
+
 		// Convert camelCase attributes to snake_case settings.
 		$display_settings = array(
 			'count'            => isset( $attributes['count'] ) ? absint( $attributes['count'] ) : $settings['count'],
-			'post_type'        => isset( $attributes['postType'] ) ? sanitize_key( $attributes['postType'] ) : $settings['post_type'],
+			'post_types'       => $post_types,
+			'post_types_all'   => ! empty( $attributes['postTypesAll'] ),
+			'taxonomy_terms'   => spscase_sanitize_taxonomy_terms( $taxonomy_terms, $post_types ),
+			'taxonomy_all'     => spscase_sanitize_taxonomy_all( $taxonomy_all, $post_types ),
+			'tax_mode'         => isset( $attributes['taxMode'] ) ? spscase_sanitize_tax_mode( $attributes['taxMode'] ) : $settings['tax_mode'],
+			'authors'          => spscase_sanitize_id_list( $authors ),
+			// The raw flag as fallback, not the derived one: a block that carries
+			// its own authors and no flag has to keep filtering by them.
+			'authors_all'      => isset( $attributes['authorsAll'] )
+				? ! empty( $attributes['authorsAll'] )
+				: ! empty( $settings['authors_all'] ),
 			'order'            => isset( $attributes['order'] ) ? strtoupper( $attributes['order'] ) : $settings['order'],
 			'show_image'       => isset( $attributes['showImage'] ) ? (bool) $attributes['showImage'] : $settings['show_image'],
 			'image_size'       => isset( $attributes['imageSize'] ) ? sanitize_key( $attributes['imageSize'] ) : $settings['image_size'],

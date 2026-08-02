@@ -46,6 +46,15 @@ class SPSCASE_Widget extends WP_Widget {
 			'title'            => '',
 			'count'            => $settings['count'],
 			'post_type'        => $settings['post_type'],
+			'post_types'       => $settings['post_types'],
+			'post_types_all'   => ! empty( $settings['post_types_all'] ),
+			'taxonomy_terms'   => $settings['taxonomy_terms'],
+			'taxonomy_all'     => $settings['taxonomy_all'],
+			'tax_mode'         => $settings['tax_mode'],
+			'authors'          => $settings['authors'],
+			// The raw flag, not the derived one: an instance that carries its
+			// own authors and no flag has to keep filtering by them.
+			'authors_all'      => ! empty( $settings['authors_all'] ),
 			'order'            => $settings['order'],
 			'show_image'       => $settings['show_image'],
 			'image_size'       => $settings['image_size'],
@@ -65,6 +74,33 @@ class SPSCASE_Widget extends WP_Widget {
 	}
 
 	/**
+	 * Merge a stored instance with the defaults.
+	 *
+	 * Instances saved before 1.3.0 only carry the single 'post_type' key, so
+	 * the multi post type array is rebuilt from it instead of falling back to
+	 * the global setting, which would silently change what the widget shows.
+	 *
+	 * @param array $instance Stored widget instance.
+	 * @return array Instance merged with the defaults.
+	 */
+	private function prepare_instance( $instance ) {
+		$instance = is_array( $instance ) ? $instance : array();
+		$stored   = $instance;
+		$instance = wp_parse_args( $instance, $this->get_defaults() );
+
+		if ( empty( $stored['post_types'] ) || ! is_array( $stored['post_types'] ) ) {
+			$instance['post_types'] = isset( $stored['post_type'] )
+				? spscase_normalize_post_types( $stored['post_type'] )
+				: $instance['post_types'];
+		}
+
+		$instance['post_types'] = spscase_validate_post_types( $instance['post_types'] );
+		$instance['post_type']  = $instance['post_types'][0];
+
+		return $instance;
+	}
+
+	/**
 	 * Widget frontend output.
 	 *
 	 * @param array $args     Widget arguments.
@@ -77,13 +113,19 @@ class SPSCASE_Widget extends WP_Widget {
 			return;
 		}
 
-		$instance = wp_parse_args( $instance, $this->get_defaults() );
+		$instance = $this->prepare_instance( $instance );
 		$settings = spscase_get_settings();
 
 		// Build settings for query and render.
 		$display_settings = array(
 			'count'            => absint( $instance['count'] ),
-			'post_type'        => $instance['post_type'],
+			'post_types'       => $instance['post_types'],
+			'post_types_all'   => ! empty( $instance['post_types_all'] ),
+			'taxonomy_terms'   => spscase_sanitize_taxonomy_terms( $instance['taxonomy_terms'], $instance['post_types'] ),
+			'taxonomy_all'     => spscase_sanitize_taxonomy_all( $instance['taxonomy_all'], $instance['post_types'] ),
+			'tax_mode'         => spscase_sanitize_tax_mode( $instance['tax_mode'] ),
+			'authors'          => spscase_sanitize_id_list( $instance['authors'] ),
+			'authors_all'      => spscase_is_authors_all( $instance ),
 			'order'            => $instance['order'],
 			'show_image'       => ! empty( $instance['show_image'] ),
 			'image_size'       => $instance['image_size'],
@@ -135,17 +177,98 @@ class SPSCASE_Widget extends WP_Widget {
 	}
 
 	/**
+	 * Render one checkbox picker inside the widget form.
+	 *
+	 * Same markup and classes as the settings page, so the admin stylesheet and
+	 * script cover both without a second implementation.
+	 *
+	 * @param array $args Picker arguments. See SPSCASE_Settings::render_picker().
+	 * @return void
+	 */
+	private function render_picker( $args ) {
+		$args = wp_parse_args(
+			$args,
+			array(
+				'name'        => '',
+				'items'       => array(),
+				'selected'    => array(),
+				'item_class'  => '',
+				'all_name'    => '',
+				'all_checked' => false,
+				'all_label'   => '',
+				'all_note'    => '',
+				'legend'      => '',
+				'note'        => '',
+			)
+		);
+
+		if ( '' === $args['name'] || empty( $args['items'] ) ) {
+			return;
+		}
+
+		$selected = array_map( 'strval', (array) $args['selected'] );
+		?>
+		<fieldset class="sps-picker sps-widget-picker">
+			<legend><?php echo esc_html( $args['legend'] ); ?></legend>
+
+			<?php if ( '' !== $args['all_name'] ) : ?>
+				<label class="sps-picker-all">
+					<input
+						type="checkbox"
+						class="sps-picker-all-checkbox"
+						name="<?php echo esc_attr( $args['all_name'] ); ?>"
+						value="1"
+						<?php checked( $args['all_checked'] ); ?>
+					>
+					<strong><?php echo esc_html( $args['all_label'] ); ?></strong>
+					<?php if ( '' !== $args['all_note'] ) : ?>
+						<span class="description"><?php echo esc_html( $args['all_note'] ); ?></span>
+					<?php endif; ?>
+				</label>
+			<?php endif; ?>
+
+			<p class="sps-picker-bulk">
+				<button type="button" class="sps-picker-select-all"><?php esc_html_e( 'Select all', 'scheduled-posts-showcase' ); ?></button>
+				<span aria-hidden="true">|</span>
+				<button type="button" class="sps-picker-select-none"><?php esc_html_e( 'Deselect all', 'scheduled-posts-showcase' ); ?></button>
+			</p>
+
+			<div class="sps-picker-grid">
+				<?php foreach ( $args['items'] as $value => $label ) : ?>
+					<label>
+						<input
+							type="checkbox"
+							class="<?php echo esc_attr( $args['item_class'] ); ?>"
+							name="<?php echo esc_attr( $args['name'] ); ?>"
+							value="<?php echo esc_attr( $value ); ?>"
+							<?php checked( in_array( (string) $value, $selected, true ) ); ?>
+						>
+						<?php echo esc_html( $label ); ?>
+					</label>
+				<?php endforeach; ?>
+			</div>
+
+			<?php if ( '' !== $args['note'] ) : ?>
+				<small><?php echo esc_html( $args['note'] ); ?></small>
+			<?php endif; ?>
+		</fieldset>
+		<?php
+	}
+
+	/**
 	 * Widget form in admin.
 	 *
 	 * @param array $instance Current settings.
 	 * @return void
 	 */
 	public function form( $instance ) {
-		$instance     = wp_parse_args( $instance, $this->get_defaults() );
+		$instance     = $this->prepare_instance( $instance );
 		$post_types   = $this->get_post_types();
 		$heading_tags = spscase_get_heading_tags();
 		$icons        = spscase_get_available_icons();
 		$image_sizes  = spscase_get_image_size_options();
+		$taxonomies   = spscase_get_taxonomy_options( $instance['post_types'] );
+		$authors      = spscase_get_author_options();
 		?>
 
 		<!-- Title -->
@@ -181,23 +304,97 @@ class SPSCASE_Widget extends WP_Widget {
 			>
 		</p>
 
-		<!-- Post Type -->
-		<p>
-			<label for="<?php echo esc_attr( $this->get_field_id( 'post_type' ) ); ?>">
-				<?php esc_html_e( 'Post type:', 'scheduled-posts-showcase' ); ?>
-			</label>
-			<select
-				class="widefat"
-				id="<?php echo esc_attr( $this->get_field_id( 'post_type' ) ); ?>"
-				name="<?php echo esc_attr( $this->get_field_name( 'post_type' ) ); ?>"
-			>
-				<?php foreach ( $post_types as $slug => $label ) : ?>
-					<option value="<?php echo esc_attr( $slug ); ?>" <?php selected( $instance['post_type'], $slug ); ?>>
-						<?php echo esc_html( $label ); ?>
-					</option>
-				<?php endforeach; ?>
-			</select>
-		</p>
+		<!-- Post Types -->
+		<?php
+		$this->render_picker(
+			array(
+				'name'        => $this->get_field_name( 'post_types' ) . '[]',
+				'items'       => $post_types,
+				'selected'    => $instance['post_types'],
+				'all_name'    => $this->get_field_name( 'post_types_all' ),
+				'all_checked' => ! empty( $instance['post_types_all'] ),
+				'all_label'   => __( 'All content types', 'scheduled-posts-showcase' ),
+				'all_note'    => __( 'Including any registered later.', 'scheduled-posts-showcase' ),
+				'legend'      => __( 'Post types:', 'scheduled-posts-showcase' ),
+				'note'        => __( 'Save to refresh the taxonomies listed below.', 'scheduled-posts-showcase' ),
+			)
+		);
+		?>
+
+		<!-- Taxonomy filter -->
+		<?php
+		$printed_taxonomies = false;
+
+		foreach ( $taxonomies as $taxonomy => $taxonomy_label ) :
+			$terms = spscase_get_term_options( $taxonomy );
+
+			if ( empty( $terms ) ) {
+				continue;
+			}
+
+			$printed_taxonomies = true;
+
+			$this->render_picker(
+				array(
+					'name'        => $this->get_field_name( 'taxonomy_terms' ) . '[' . $taxonomy . '][]',
+					'items'       => $terms,
+					'selected'    => isset( $instance['taxonomy_terms'][ $taxonomy ] ) ? (array) $instance['taxonomy_terms'][ $taxonomy ] : array(),
+					'item_class'  => 'sps-term-checkbox',
+					'all_name'    => $this->get_field_name( 'taxonomy_all' ) . '[' . $taxonomy . ']',
+					'all_checked' => spscase_is_taxonomy_all( $instance, $taxonomy ),
+					/* translators: %s: taxonomy name, for example Categories. */
+					'all_label'   => sprintf( __( 'Any %s', 'scheduled-posts-showcase' ), spscase_get_taxonomy_singular( $taxonomy, $taxonomy_label ) ),
+					'all_note'    => __( 'Does not filter, terms created later included.', 'scheduled-posts-showcase' ),
+					'legend'      => $taxonomy_label . ':',
+				)
+			);
+		endforeach;
+
+		if ( $printed_taxonomies ) :
+			?>
+			<!-- Taxonomy mode -->
+			<fieldset class="sps-tax-mode">
+				<legend><?php esc_html_e( 'With the terms checked above:', 'scheduled-posts-showcase' ); ?></legend>
+				<label>
+					<input
+						type="radio"
+						name="<?php echo esc_attr( $this->get_field_name( 'tax_mode' ) ); ?>"
+						value="include"
+						<?php checked( $instance['tax_mode'], 'include' ); ?>
+					>
+					<?php esc_html_e( 'Show only the posts in those terms', 'scheduled-posts-showcase' ); ?>
+				</label>
+				<label>
+					<input
+						type="radio"
+						name="<?php echo esc_attr( $this->get_field_name( 'tax_mode' ) ); ?>"
+						value="exclude"
+						<?php checked( $instance['tax_mode'], 'exclude' ); ?>
+					>
+					<?php esc_html_e( 'Hide the posts in those terms', 'scheduled-posts-showcase' ); ?>
+				</label>
+			</fieldset>
+			<?php
+		endif;
+		?>
+
+		<!-- Authors -->
+		<?php
+		if ( ! empty( $authors ) ) {
+			$this->render_picker(
+				array(
+					'name'        => $this->get_field_name( 'authors' ) . '[]',
+					'items'       => $authors,
+					'selected'    => (array) $instance['authors'],
+					'all_name'    => $this->get_field_name( 'authors_all' ),
+					'all_checked' => spscase_is_authors_all( $instance ),
+					'all_label'   => __( 'Any author', 'scheduled-posts-showcase' ),
+					'all_note'    => __( 'Does not filter, users added later included.', 'scheduled-posts-showcase' ),
+					'legend'      => __( 'Authors:', 'scheduled-posts-showcase' ),
+				)
+			);
+		}
+		?>
 
 		<!-- Order -->
 		<p>
@@ -405,7 +602,7 @@ class SPSCASE_Widget extends WP_Widget {
 				placeholder="e.g. sidebar-cta"
 			>
 			<small>
-				<?php esc_html_e( 'Adds the class to this widget container. Space-separated. The CSS itself must be written in your theme or in Customize > Additional CSS. Added on top of the global class set in Appearance > Future Posts.', 'scheduled-posts-showcase' ); ?>
+				<?php esc_html_e( 'Adds the class to this widget container. Space-separated. The CSS itself must be written in your theme or in Customize > Additional CSS. Added on top of the global class set in Appearance > Scheduled Posts.', 'scheduled-posts-showcase' ); ?>
 			</small>
 		</p>
 
@@ -460,10 +657,36 @@ class SPSCASE_Widget extends WP_Widget {
 	public function update( $new_instance, $old_instance ) {
 		$instance = array();
 
-		$instance['title']           = sanitize_text_field( $new_instance['title'] ?? '' );
-		$instance['count']           = absint( $new_instance['count'] ?? 5 );
-		$instance['post_type']       = sanitize_key( $new_instance['post_type'] ?? 'post' );
-		$instance['order']           = ( 'DESC' === strtoupper( $new_instance['order'] ?? 'ASC' ) ) ? 'DESC' : 'ASC';
+		$instance['title'] = sanitize_text_field( $new_instance['title'] ?? '' );
+		$instance['count'] = absint( $new_instance['count'] ?? 5 );
+
+		// Post types. The legacy single key is kept in sync with the first one.
+		$instance['post_types']     = spscase_validate_post_types( $new_instance['post_types'] ?? 'post' );
+		$instance['post_type']      = $instance['post_types'][0];
+		$instance['post_types_all'] = ! empty( $new_instance['post_types_all'] );
+
+		// Content filters. Ticked terms survive an "any terms" box being on, so
+		// unticking it brings the selection back.
+		$instance['taxonomy_terms'] = spscase_sanitize_taxonomy_terms(
+			$new_instance['taxonomy_terms'] ?? array(),
+			$instance['post_types']
+		);
+		$instance['taxonomy_all']   = spscase_sanitize_taxonomy_all(
+			$new_instance['taxonomy_all'] ?? array(),
+			$instance['post_types']
+		);
+		$instance['tax_mode']       = spscase_sanitize_tax_mode( $new_instance['tax_mode'] ?? 'include' );
+
+		$instance['authors']     = array();
+		$instance['authors_all'] = ! empty( $new_instance['authors_all'] );
+		if ( ! empty( $new_instance['authors'] ) ) {
+			$available           = array_keys( spscase_get_author_options() );
+			$instance['authors'] = array_values(
+				array_intersect( spscase_sanitize_id_list( $new_instance['authors'] ), $available )
+			);
+		}
+
+		$instance['order'] = ( 'DESC' === strtoupper( $new_instance['order'] ?? 'ASC' ) ) ? 'DESC' : 'ASC';
 		$instance['show_image']      = ! empty( $new_instance['show_image'] );
 		$instance['image_size']      = sanitize_key( $new_instance['image_size'] ?? 'thumbnail' );
 		$instance['show_date']       = ! empty( $new_instance['show_date'] );
@@ -525,16 +748,6 @@ class SPSCASE_Widget extends WP_Widget {
 	 * @return array Post types with slug => label.
 	 */
 	private function get_post_types() {
-		$post_types = get_post_types( array( 'public' => true ), 'objects' );
-		$options    = array();
-
-		foreach ( $post_types as $post_type ) {
-			if ( 'attachment' === $post_type->name ) {
-				continue;
-			}
-			$options[ $post_type->name ] = $post_type->labels->singular_name;
-		}
-
-		return $options;
+		return spscase_get_post_type_options();
 	}
 }

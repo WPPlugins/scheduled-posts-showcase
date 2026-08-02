@@ -4,7 +4,7 @@ Tags: scheduled-posts, future-posts, upcoming-posts, editorial-calendar, content
 Requires at least: 5.8
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -20,10 +20,22 @@ Unlike other solutions that link to scheduled posts and generate 404 errors for 
 
 * **No 404 errors** - Never generates links to unpublished content
 * **Multiple display methods** - Use shortcode, widget, Gutenberg block, or REST API
+* **Content filters** - Pick what to list by taxonomy, author and post type
 * **Fully customizable** - Control what information to display and how it looks
 * **Global settings with per-instance overrides** - Set defaults once, customize where needed
 * **Translation ready** - Fully prepared for localization
 * **Developer friendly** - Extensive hooks for customization
+
+= Content Filters =
+
+Choose exactly which scheduled posts get listed:
+
+* **Post types** - One or several at a time, so posts, events and any other public post type can share the same list, plus an "All content types" box that also covers the ones registered later
+* **Taxonomies** - Categories, tags and any other public taxonomy, including the ones registered by your custom post types
+* **Include or exclude** - Show only the posts in the ticked terms, or hide them
+* **Authors** - Perfect for a "coming soon" section per columnist on multi-author sites
+
+Every filter starts on "any", so nothing is filtered until you untick one and pick what you want. Filters can be set globally in the settings page and overridden on each widget, block and shortcode.
 
 = Display Options =
 
@@ -58,9 +70,21 @@ Choose who can see your scheduled posts:
 
 `[scheduled-posts-showcase]`
 
-With parameters:
+Without parameters it uses everything configured in Appearance → Scheduled Posts. With parameters:
 
 `[scheduled-posts-showcase count="3" show_date="1" show_excerpt="1" container_style="card"]`
+
+Filtering by content:
+
+`[scheduled-posts-showcase post_type="post,event" categories="news,tutorials" authors="fernando" tax_mode="include"]`
+
+* `post_type` - one slug, a comma-separated list, or `all` for every public post type
+* `categories` and `tags` - term IDs or slugs, comma-separated, or `all` to skip that filter
+* `tax_<taxonomy>` - any other taxonomy, for example `tax_genre="fiction,essay"`
+* `authors` - user IDs or nicenames, comma-separated, or `all` to skip that filter
+* `tax_mode` - `include` (default) or `exclude`
+
+Attributes you do not write inherit the global settings, so `[scheduled-posts-showcase categories="news"]` keeps everything else as configured.
 
 **Widget:**
 
@@ -74,7 +98,9 @@ Search for "Scheduled Posts" in the block inserter and add the block to any post
 
 `GET /wp-json/scheduled-posts-showcase/v1/scheduled-posts`
 
-Parameters: `per_page`, `fields`, `post_type`, `order`
+Parameters: `per_page`, `fields`, `post_type` (comma-separated or `all`), `order`, `categories`, `tags`, `taxonomy`, `terms`, `authors`, `tax_mode`. Term and author parameters also accept `all` to skip that filter.
+
+`GET /wp-json/scheduled-posts-showcase/v1/scheduled-posts?post_type=post,event&categories=news&authors=12`
 
 = Why This Plugin? =
 
@@ -91,7 +117,7 @@ Scheduled Posts Showcase solves all these problems with a modern, secure, and fu
 
 1. Upload the plugin files to `/wp-content/plugins/scheduled-posts-showcase/` or install directly from the WordPress plugin repository.
 2. Activate the plugin through the 'Plugins' menu in WordPress.
-3. Configure global settings at Appearance → Future Posts.
+3. Configure global settings at Appearance → Scheduled Posts.
 4. Add the widget, block, or shortcode wherever you want to display scheduled posts.
 
 == Frequently Asked Questions ==
@@ -102,7 +128,19 @@ By design, this plugin never creates links to scheduled posts. Linking to unpubl
 
 = Can I show scheduled posts for custom post types? =
 
-Yes! Select any public post type from the settings page or specify it in the shortcode with `post_type="your_post_type"`.
+Yes! Select any public post type from the settings page, or several at once, and specify them in the shortcode with `post_type="your_post_type"` or `post_type="post,your_post_type"`.
+
+= Can I show only the scheduled posts of one category or author? =
+
+Yes. The settings page has a "Content filters" section where you untick the "Any category" or "Any author" box and pick what you want, and decide whether the ticked terms are shown or hidden. Every widget, block and shortcode can override those filters with its own.
+
+= Why don't I see the terms of my custom taxonomy under each post? =
+
+Each post type shows the terms of its own hierarchical taxonomies, and falls back to the flat ones when it has none. If you need a different set, use the `spscase_term_taxonomies` filter.
+
+= Does the plugin work with Redis or Memcached? =
+
+Yes. The cache is invalidated by versioning its key, so scheduling or publishing a post refreshes the list immediately with any object cache backend.
 
 = How do I customize the appearance? =
 
@@ -127,24 +165,32 @@ Yes! The plugin provides extensive hooks for developers. See the Developer Hooks
 
 == Changelog ==
 
-= 1.2.0 =
-* New: heading tag options for paragraph, span and div in addition to H2-H6.
-* New: "Custom CSS class" field on the settings page. Adds extra classes to every instance container (widget, block, shortcode).
-* New: "Extra CSS class" field on the widget, the block inspector and as `custom_class` shortcode attribute. Per-instance classes are appended to the global ones, never replace them.
-* New: "Full width (responsive)" image size that stretches the thumbnail to the container width, useful for sidebar hero-style cards.
-* New: `spscase_heading_tags` and `spscase_image_sizes` filters to extend those lists from code.
-* Improved: settings page moved to Appearance > Future Posts instead of Tools, since the plugin is mostly about visual display. The page slug is unchanged so existing bookmarks pointing to `?page=scheduled-posts-showcase` still work.
-* Improved: image size selector now lists every size registered on the site (themes and plugins included) instead of just thumbnail and medium.
-* Improved: clearer help text on the CSS class fields. They add the class name to the container; the CSS itself still has to live in your theme or in Customize > Additional CSS.
-* Improved: promo catalog on the settings sidebar updated with the latest AyudaWP plugins, including the rest of the Native SEO Suite, and small visual fixes aligned with the AyudaWP banner guide.
-* Fix: the block preview no longer fails in the block-based widgets editor. The editor script now declares `wp-server-side-render` as an explicit dependency via a companion `.asset.php` file, which the widgets editor was not pulling in transitively (resulting in a React #130 error).
+= 1.3.0 =
+* New: content filters by taxonomy. Show only the scheduled posts of the categories, tags or any other public taxonomy you pick, with an include or exclude mode, from the settings page, the widget, the block, the shortcode and the REST API.
+* New: author filter, to build sections per columnist on multi-author sites.
+* New: several post types at once. The post type selector is now multiple, so posts, events or any other public post type can share the same list.
+* New: "All content types" option, which also covers post types registered later, so a plugin installed tomorrow starts being listed without touching the settings again.
+* New: shortcode attributes `categories`, `tags`, `tax_<taxonomy>`, `authors` and `tax_mode`, and `post_type` now accepts a comma-separated list. Terms and authors can be written as IDs or as slugs, and any of them accepts "all" to skip that filter.
+* New: REST parameters `categories`, `tags`, `taxonomy`, `terms`, `authors` and `tax_mode`, and `post_type` now accepts a comma-separated list or "all".
+* New: `spscase_filter_taxonomies`, `spscase_term_taxonomies`, `spscase_terms_limit`, `spscase_authors_limit` and `spscase_author_options` filters.
+* Improved: the settings page is now Appearance > Scheduled Posts. It was labelled "Future Posts", which did not match the plugin name anywhere else. The page slug is unchanged, so existing bookmarks and links keep working.
+* Improved: "Show categories" now lists the terms of the taxonomies of each post type, so custom post types show their own terms instead of nothing.
+* Improved: the `spscase_post_types` filter now applies to every surface (settings, widget, block, shortcode and REST), not just to the settings dropdown.
+* Improved: the cache is also refreshed when the terms of a scheduled post change outside a post save (bulk edit, WP-CLI, REST) and when a scheduled post is permanently deleted.
+* Fix: the shortcode ignored the global settings and always started from the factory defaults. A bare `[scheduled-posts-showcase]` now inherits what is configured in Appearance > Scheduled Posts, like the widget and the block already did, including the accent color.
+* Fix: cache invalidation had no effect on sites with a persistent object cache (Redis, Memcached), where transients never reach wp_options, so a newly scheduled post could take up to an hour to show up. The cache key is versioned now, which works with any backend.
+* Fix: the `relative` value documented for the `spscase_date_format` filter broke the output. It now renders "in 3 days" and keeps the absolute date in the title attribute of the time element.
+* Fix: dates were built from the local date string, which shifted the displayed time by the site UTC offset when the format included hours.
+* Fix: password-protected scheduled posts no longer expose their title and excerpt.
+* Fix: removed an orphan editor script left behind by 1.1.0, the AJAX localization of the admin script that had no handler, and the Thickbox loading, unused since the promo sidebar dropped the plugin install modals.
+* Fix: uninstalling no longer flushes the whole site object cache, and it cleans up its own cache version option and activation transient.
 
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/scheduled-posts-showcase/trunk/changelog.txt) file
 
 == Upgrade Notice ==
 
-= 1.2.0 =
-The settings page moves to Appearance > Future Posts. Heading can now also be paragraph/span/div, the image size selector lists every size registered on your site plus a new full-width option, and you can attach custom CSS classes globally and per instance. Safe upgrade, no breaking changes.
+= 1.3.0 =
+Filters by taxonomy, author and multiple post types everywhere. The settings page is now Appearance > Scheduled Posts. A bare [scheduled-posts-showcase] now inherits your global settings, so its output may change. Cache invalidation fixed on Redis/Memcached.
 
 == CSS Customization ==
 
@@ -193,7 +239,7 @@ The plugin provides semantic CSS classes for easy customization.
 
 You can target a specific widget, block or shortcode without writing a long selector by adding your own classes:
 
-* **Global**: Appearance → Future Posts → Appearance section → "Custom CSS class". Space-separated. Applied to every instance.
+* **Global**: Appearance → Scheduled Posts → Appearance section → "Custom CSS class". Space-separated. Applied to every instance.
 * **Per instance**: each widget, block and shortcode has its own "Extra CSS class" field. These are appended to the global ones, never replace them.
 
 `/* Style a specific instance */
@@ -280,7 +326,7 @@ Override the excerpt word count.
 
 **spscase_date_format**
 
-Override the date format (default: WordPress date_format option).
+Override the date format (default: WordPress date_format option). The special value `relative` renders the distance to the publication date ("in 3 days") and keeps the absolute date in the `title` attribute of the `<time>` element.
 
 `add_filter( 'spscase_date_format', function( $format ) {
     // Show relative dates like "in 3 days"
@@ -289,12 +335,56 @@ Override the date format (default: WordPress date_format option).
 
 **spscase_post_types**
 
-Filter available post types in the settings dropdown.
+Filter the available post types everywhere: settings page, widget, block, shortcode and REST API.
 
 `add_filter( 'spscase_post_types', function( $post_types ) {
     // Remove 'page' from available post types
     unset( $post_types['page'] );
     return $post_types;
+} );`
+
+**spscase_filter_taxonomies**
+
+Filter which taxonomies are offered as content filters for a set of post types.
+
+`add_filter( 'spscase_filter_taxonomies', function( $taxonomies, $post_types ) {
+    // Do not offer tags as a filter
+    unset( $taxonomies['post_tag'] );
+    return $taxonomies;
+}, 10, 2 );`
+
+**spscase_term_taxonomies**
+
+Filter which taxonomies provide the terms displayed under each post.
+
+`add_filter( 'spscase_term_taxonomies', function( $taxonomies, $post ) {
+    // Show tags instead of categories
+    return array( 'post_tag' );
+}, 10, 2 );`
+
+**spscase_terms_limit**
+
+Maximum number of terms listed per taxonomy in the admin selectors (default: 200). Does not limit the query itself.
+
+`add_filter( 'spscase_terms_limit', function( $limit, $taxonomy ) {
+    return 'category' === $taxonomy ? 500 : $limit;
+}, 10, 2 );`
+
+**spscase_authors_limit**
+
+Maximum number of authors listed in the admin selectors (default: 200).
+
+`add_filter( 'spscase_authors_limit', function( $limit ) {
+    return 50;
+} );`
+
+**spscase_author_options**
+
+Filter the authors offered as a content filter.
+
+`add_filter( 'spscase_author_options', function( $authors ) {
+    // Only keep a given set of columnists
+    return array_intersect_key( $authors, array_flip( array( 3, 7, 12 ) ) );
 } );`
 
 **spscase_cache_expiration**

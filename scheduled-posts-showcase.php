@@ -3,7 +3,7 @@
  * Plugin Name:       Scheduled Posts Showcase
  * Plugin URI:        https://servicios.ayudawp.com
  * Description:       Display your scheduled posts on the frontend without generating 404 links. Show visitors what's coming next with a beautiful, customizable widget, block, or shortcode.
- * Version:           1.2.0
+ * Version:           1.3.0
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Fernando Tellado
@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants.
  */
-define( 'SPSCASE_VERSION', '1.2.0' );
+define( 'SPSCASE_VERSION', '1.3.0' );
 define( 'SPSCASE_PLUGIN_FILE', __FILE__ );
 define( 'SPSCASE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SPSCASE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -38,7 +38,9 @@ function spscase_get_default_settings() {
 	return array(
 		// Display options.
 		'count'           => 5,
+		// Kept for backwards compatibility: it mirrors the first entry of post_types.
 		'post_type'       => 'post',
+		'post_types'      => array( 'post' ),
 		'order'           => 'ASC',
 		'show_image'      => true,
 		'image_size'      => 'thumbnail',
@@ -46,6 +48,18 @@ function spscase_get_default_settings() {
 		'show_excerpt'    => false,
 		'excerpt_length'  => 25,
 		'show_categories' => false,
+		// Post type picker: "all of them" covers the ones registered later, so
+		// it is off by default and the explicit list rules.
+		'post_types_all'  => false,
+		// Content filters.
+		'taxonomy_terms'  => array(),
+		// Taxonomies whose "all terms" box is ticked, meaning they do not filter.
+		'taxonomy_all'    => array(),
+		'tax_mode'        => 'include',
+		'authors'         => array(),
+		// No authors picked already means "any author", so this only has to be
+		// on when the box is ticked with a selection kept underneath.
+		'authors_all'     => false,
 		// Appearance.
 		'heading'         => __( 'Upcoming posts', 'scheduled-posts-showcase' ),
 		'heading_tag'     => 'h3',
@@ -67,13 +81,27 @@ function spscase_get_default_settings() {
 /**
  * Get plugin settings with defaults.
  *
+ * Sites saved before 1.3.0 only have the single 'post_type' key, so the
+ * 'post_types' array is rebuilt from it on read. The legacy key is kept in
+ * sync with the first selected post type for third parties reading it.
+ *
  * @return array Plugin settings merged with defaults.
  */
 function spscase_get_settings() {
 	$defaults = spscase_get_default_settings();
-	$settings = get_option( 'spscase_settings', array() );
+	$stored   = get_option( 'spscase_settings', array() );
+	$stored   = is_array( $stored ) ? $stored : array();
+	$settings = wp_parse_args( $stored, $defaults );
 
-	return wp_parse_args( $settings, $defaults );
+	if ( empty( $stored['post_types'] ) || ! is_array( $stored['post_types'] ) ) {
+		$legacy                  = isset( $stored['post_type'] ) ? $stored['post_type'] : $defaults['post_type'];
+		$settings['post_types'] = array( $legacy );
+	}
+
+	$settings['post_types'] = spscase_normalize_post_types( $settings['post_types'] );
+	$settings['post_type']  = $settings['post_types'][0];
+
+	return $settings;
 }
 
 /**
@@ -305,13 +333,23 @@ add_action( 'wp_enqueue_scripts', 'spscase_enqueue_frontend_assets' );
  * @return void
  */
 function spscase_enqueue_admin_assets( $hook_suffix ) {
-	// Load widget styles on widgets page and customizer.
+	// Load widget styles on widgets page and customizer. The admin script goes
+	// with them: the widget form builds the same checkbox pickers as the
+	// settings page, and they need the select all / none shortcuts.
 	if ( 'widgets.php' === $hook_suffix || 'customize.php' === $hook_suffix ) {
 		wp_enqueue_style(
 			'spscase-admin-widgets',
 			SPSCASE_PLUGIN_URL . 'assets/css/admin.css',
 			array(),
 			SPSCASE_VERSION
+		);
+
+		wp_enqueue_script(
+			'spscase-admin-widgets',
+			SPSCASE_PLUGIN_URL . 'assets/js/admin.js',
+			array( 'jquery' ),
+			SPSCASE_VERSION,
+			true
 		);
 		return;
 	}
@@ -323,9 +361,6 @@ function spscase_enqueue_admin_assets( $hook_suffix ) {
 
 	// Color picker.
 	wp_enqueue_style( 'wp-color-picker' );
-
-	// Thickbox for plugin installation modals.
-	add_thickbox();
 
 	// Admin styles.
 	wp_enqueue_style(
@@ -342,16 +377,6 @@ function spscase_enqueue_admin_assets( $hook_suffix ) {
 		array( 'jquery', 'wp-color-picker' ),
 		SPSCASE_VERSION,
 		true
-	);
-
-	// Localize script for AJAX.
-	wp_localize_script(
-		'spscase-admin',
-		'spscaseAdmin',
-		array(
-			'ajaxUrl' => admin_url( 'admin-ajax.php' ),
-			'nonce'   => wp_create_nonce( 'spscase_admin_nonce' ),
-		)
 	);
 }
 add_action( 'admin_enqueue_scripts', 'spscase_enqueue_admin_assets' );
@@ -505,6 +530,532 @@ function spscase_get_image_size_options() {
 	 * @param array $options Image size options (slug => label).
 	 */
 	return apply_filters( 'spscase_image_sizes', $options );
+}
+
+/**
+ * Get available public post types.
+ *
+ * Single source of truth for the settings page, the widget, the block and
+ * the shortcode, so the spscase_post_types filter applies everywhere.
+ *
+ * @return array Post types as slug => label.
+ */
+function spscase_get_post_type_options() {
+	$post_types = get_post_types( array( 'public' => true ), 'objects' );
+	$options    = array();
+
+	foreach ( $post_types as $post_type ) {
+		// Skip attachments.
+		if ( 'attachment' === $post_type->name ) {
+			continue;
+		}
+		$options[ $post_type->name ] = $post_type->labels->singular_name;
+	}
+
+	/**
+	 * Filter available post types.
+	 *
+	 * @param array $options Post types array (slug => label).
+	 */
+	return apply_filters( 'spscase_post_types', $options );
+}
+
+/**
+ * Normalize a post type value into an array of slugs.
+ *
+ * Accepts an array, a single slug or a comma-separated list. Only the format
+ * is normalized here, never the allowlist: this runs on every settings read,
+ * including calls that happen before every custom post type is registered,
+ * so a stored slug must survive even if its post type is not there yet.
+ * Use spscase_validate_post_types() at every point where user input enters.
+ *
+ * @param mixed $value Raw post type value.
+ * @return array Non-empty list of post type slugs.
+ */
+function spscase_normalize_post_types( $value ) {
+	if ( is_string( $value ) ) {
+		$value = explode( ',', $value );
+	}
+
+	if ( ! is_array( $value ) ) {
+		$value = array();
+	}
+
+	$post_types = array();
+
+	foreach ( $value as $post_type ) {
+		$post_type = sanitize_key( trim( (string) $post_type ) );
+		if ( '' !== $post_type && ! in_array( $post_type, $post_types, true ) ) {
+			$post_types[] = $post_type;
+		}
+	}
+
+	if ( empty( $post_types ) ) {
+		$defaults   = spscase_get_default_settings();
+		$post_types = array( $defaults['post_type'] );
+	}
+
+	return $post_types;
+}
+
+/**
+ * Validate post types against the public, non-attachment allowlist.
+ *
+ * Must be used wherever user input reaches the query (shortcode attributes,
+ * block attributes, widget instance, REST parameters, settings save).
+ *
+ * @param mixed $value Raw post type value.
+ * @return array Non-empty list of allowed post type slugs.
+ */
+function spscase_validate_post_types( $value ) {
+	$allowed    = array_keys( spscase_get_post_type_options() );
+	$post_types = array_values( array_intersect( spscase_normalize_post_types( $value ), $allowed ) );
+
+	if ( empty( $post_types ) ) {
+		$defaults   = spscase_get_default_settings();
+		$post_types = in_array( $defaults['post_type'], $allowed, true )
+			? array( $defaults['post_type'] )
+			: array( (string) reset( $allowed ) );
+	}
+
+	return $post_types;
+}
+
+/**
+ * Get the public taxonomies available for a set of post types.
+ *
+ * Post formats are excluded: they are a presentation detail, not a content
+ * filter.
+ *
+ * @param array $post_types Post type slugs.
+ * @return array Taxonomies as slug => label.
+ */
+function spscase_get_taxonomy_options( $post_types = array() ) {
+	$post_types = spscase_normalize_post_types( $post_types );
+	$options    = array();
+
+	foreach ( $post_types as $post_type ) {
+		$taxonomies = get_object_taxonomies( $post_type, 'objects' );
+
+		foreach ( $taxonomies as $taxonomy ) {
+			if ( ! $taxonomy->public || 'post_format' === $taxonomy->name ) {
+				continue;
+			}
+			$options[ $taxonomy->name ] = $taxonomy->labels->name;
+		}
+	}
+
+	ksort( $options );
+
+	/**
+	 * Filter the taxonomies offered as content filters.
+	 *
+	 * @param array $options    Taxonomies (slug => label).
+	 * @param array $post_types Post type slugs the taxonomies belong to.
+	 */
+	return apply_filters( 'spscase_filter_taxonomies', $options, $post_types );
+}
+
+/**
+ * Get the singular label of a taxonomy, for the "Any <taxonomy>" boxes.
+ *
+ * @param string $taxonomy Taxonomy slug.
+ * @param string $fallback Label used when the taxonomy is gone.
+ * @return string Singular label.
+ */
+function spscase_get_taxonomy_singular( $taxonomy, $fallback = '' ) {
+	$object = get_taxonomy( $taxonomy );
+
+	if ( $object && ! empty( $object->labels->singular_name ) ) {
+		return $object->labels->singular_name;
+	}
+
+	return $fallback;
+}
+
+/**
+ * Get the terms of a taxonomy for the filter selectors.
+ *
+ * Uses hide_empty => false on purpose: scheduled posts do not count towards
+ * the term count, so an "empty" term can still hold future posts.
+ *
+ * @param string $taxonomy Taxonomy slug.
+ * @return array Terms as term_id => name.
+ */
+function spscase_get_term_options( $taxonomy ) {
+	if ( ! taxonomy_exists( $taxonomy ) ) {
+		return array();
+	}
+
+	/**
+	 * Filter the maximum number of terms listed per taxonomy in the selectors.
+	 *
+	 * Only affects the admin selectors, never the query itself.
+	 *
+	 * @param int    $limit    Maximum number of terms.
+	 * @param string $taxonomy Taxonomy slug.
+	 */
+	$limit = (int) apply_filters( 'spscase_terms_limit', 200, $taxonomy );
+
+	$terms = get_terms(
+		array(
+			'taxonomy'   => $taxonomy,
+			'hide_empty' => false,
+			'orderby'    => 'name',
+			'order'      => 'ASC',
+			'number'     => $limit,
+		)
+	);
+
+	if ( is_wp_error( $terms ) || empty( $terms ) ) {
+		return array();
+	}
+
+	$options = array();
+	foreach ( $terms as $term ) {
+		$options[ (int) $term->term_id ] = $term->name;
+	}
+
+	return $options;
+}
+
+/**
+ * Get the authors available for the author filter.
+ *
+ * Limited to users who can write content, so subscriber-heavy sites do not
+ * end up with an unusable selector.
+ *
+ * @return array Authors as user_id => display name.
+ */
+function spscase_get_author_options() {
+	/**
+	 * Filter the maximum number of authors listed in the selectors.
+	 *
+	 * @param int $limit Maximum number of authors.
+	 */
+	$limit = (int) apply_filters( 'spscase_authors_limit', 200 );
+
+	$users = get_users(
+		array(
+			'capability' => 'edit_posts',
+			'orderby'    => 'display_name',
+			'order'      => 'ASC',
+			'number'     => $limit,
+			'fields'     => array( 'ID', 'display_name' ),
+		)
+	);
+
+	$options = array();
+	foreach ( $users as $user ) {
+		$options[ (int) $user->ID ] = $user->display_name;
+	}
+
+	/**
+	 * Filter the authors offered as a content filter.
+	 *
+	 * @param array $options Authors (user_id => display name).
+	 */
+	return apply_filters( 'spscase_author_options', $options );
+}
+
+/**
+ * Sanitize a list of positive integer IDs.
+ *
+ * Accepts an array or a comma-separated string.
+ *
+ * @param mixed $value Raw list of IDs.
+ * @return array Unique list of positive integers.
+ */
+function spscase_sanitize_id_list( $value ) {
+	if ( is_string( $value ) ) {
+		$value = explode( ',', $value );
+	}
+
+	if ( ! is_array( $value ) ) {
+		return array();
+	}
+
+	$ids = array();
+	foreach ( $value as $id ) {
+		// Cast instead of absint(): a negative value is dropped, not turned
+		// into a different, valid ID.
+		$id = (int) trim( (string) $id );
+		if ( $id > 0 && ! in_array( $id, $ids, true ) ) {
+			$ids[] = $id;
+		}
+	}
+
+	return $ids;
+}
+
+/**
+ * Sanitize the taxonomy filter structure.
+ *
+ * Keeps only taxonomies available for the given post types, and only
+ * positive integer term IDs.
+ *
+ * @param mixed $value      Raw structure (taxonomy => list of term IDs).
+ * @param array $post_types Post type slugs in play.
+ * @return array Clean structure (taxonomy => array of term IDs).
+ */
+function spscase_sanitize_taxonomy_terms( $value, $post_types = array() ) {
+	if ( ! is_array( $value ) ) {
+		return array();
+	}
+
+	$allowed = array_keys( spscase_get_taxonomy_options( $post_types ) );
+	$clean   = array();
+
+	foreach ( $value as $taxonomy => $terms ) {
+		$taxonomy = sanitize_key( (string) $taxonomy );
+
+		if ( ! in_array( $taxonomy, $allowed, true ) ) {
+			continue;
+		}
+
+		$term_ids = spscase_sanitize_id_list( $terms );
+		if ( ! empty( $term_ids ) ) {
+			$clean[ $taxonomy ] = $term_ids;
+		}
+	}
+
+	return $clean;
+}
+
+/**
+ * Resolve a list of terms into term IDs.
+ *
+ * Accepts term IDs and term slugs, as an array or a comma-separated string,
+ * so shortcode and REST callers can write the readable form
+ * (categories="news,tutorials") instead of hunting for numeric IDs.
+ *
+ * @param mixed  $value    Raw list of terms.
+ * @param string $taxonomy Taxonomy the terms belong to.
+ * @return array List of term IDs.
+ */
+function spscase_resolve_terms( $value, $taxonomy ) {
+	if ( is_string( $value ) ) {
+		$value = explode( ',', $value );
+	}
+
+	if ( ! is_array( $value ) || ! taxonomy_exists( $taxonomy ) ) {
+		return array();
+	}
+
+	$term_ids = array();
+
+	foreach ( $value as $term ) {
+		$term = trim( (string) $term );
+
+		if ( '' === $term ) {
+			continue;
+		}
+
+		if ( ctype_digit( $term ) ) {
+			$term_id = absint( $term );
+		} else {
+			$found   = get_term_by( 'slug', sanitize_title( $term ), $taxonomy );
+			$term_id = ( $found instanceof WP_Term ) ? (int) $found->term_id : 0;
+		}
+
+		if ( $term_id > 0 && ! in_array( $term_id, $term_ids, true ) ) {
+			$term_ids[] = $term_id;
+		}
+	}
+
+	return $term_ids;
+}
+
+/**
+ * Resolve a list of authors into user IDs.
+ *
+ * Accepts user IDs, user logins and nicenames, as an array or a
+ * comma-separated string.
+ *
+ * @param mixed $value Raw list of authors.
+ * @return array List of user IDs.
+ */
+function spscase_resolve_authors( $value ) {
+	if ( is_string( $value ) ) {
+		$value = explode( ',', $value );
+	}
+
+	if ( ! is_array( $value ) ) {
+		return array();
+	}
+
+	$user_ids = array();
+
+	foreach ( $value as $author ) {
+		$author = trim( (string) $author );
+
+		if ( '' === $author ) {
+			continue;
+		}
+
+		if ( ctype_digit( $author ) ) {
+			$user_id = absint( $author );
+		} else {
+			$user    = get_user_by( 'slug', sanitize_title( $author ) );
+			$user    = $user ? $user : get_user_by( 'login', sanitize_user( $author ) );
+			$user_id = $user ? (int) $user->ID : 0;
+		}
+
+		if ( $user_id > 0 && ! in_array( $user_id, $user_ids, true ) ) {
+			$user_ids[] = $user_id;
+		}
+	}
+
+	return $user_ids;
+}
+
+/**
+ * Build the taxonomy filter from a set of raw attributes.
+ *
+ * Reads the fixed 'categories' and 'tags' keys plus any dynamic 'tax_<slug>'
+ * key, so any taxonomy can be filtered from a shortcode. Values can be term
+ * IDs or slugs. Returns an empty array when nothing was requested, which
+ * lets the caller fall back to the global setting.
+ *
+ * The literal value "all" means that taxonomy does not filter, the same as
+ * ticking its "Any <taxonomy>" box in the settings.
+ *
+ * @param array $atts       Raw attributes as received.
+ * @param array $post_types Post types in play, used to validate taxonomies.
+ * @return array {
+ *     @type array $terms Taxonomy => list of term IDs.
+ *     @type array $all   Taxonomies set to "all", which do not filter.
+ * }
+ */
+function spscase_parse_taxonomy_atts( $atts, $post_types ) {
+	$filter = array(
+		'terms' => array(),
+		'all'   => array(),
+	);
+
+	if ( ! is_array( $atts ) || empty( $atts ) ) {
+		return $filter;
+	}
+
+	$allowed = array_keys( spscase_get_taxonomy_options( $post_types ) );
+
+	foreach ( $atts as $key => $value ) {
+		$key = strtolower( trim( (string) $key ) );
+
+		if ( 'categories' === $key ) {
+			$taxonomy = 'category';
+		} elseif ( 'tags' === $key ) {
+			$taxonomy = 'post_tag';
+		} elseif ( 0 === strpos( $key, 'tax_' ) ) {
+			$taxonomy = sanitize_key( substr( $key, 4 ) );
+		} else {
+			continue;
+		}
+
+		if ( ! in_array( $taxonomy, $allowed, true ) ) {
+			continue;
+		}
+
+		if ( is_string( $value ) && 'all' === strtolower( trim( $value ) ) ) {
+			$filter['all'][] = $taxonomy;
+			continue;
+		}
+
+		$term_ids = spscase_resolve_terms( $value, $taxonomy );
+
+		if ( ! empty( $term_ids ) ) {
+			$filter['terms'][ $taxonomy ] = isset( $filter['terms'][ $taxonomy ] )
+				? array_values( array_unique( array_merge( $filter['terms'][ $taxonomy ], $term_ids ) ) )
+				: $term_ids;
+		}
+	}
+
+	return $filter;
+}
+
+/**
+ * Sanitize the taxonomy filter mode.
+ *
+ * @param mixed $value Raw mode.
+ * @return string Either 'include' or 'exclude'.
+ */
+function spscase_sanitize_tax_mode( $value ) {
+	return ( 'exclude' === $value ) ? 'exclude' : 'include';
+}
+
+/**
+ * Sanitize the list of taxonomies whose "all terms" box is ticked.
+ *
+ * Accepts either a list of slugs or the taxonomy => 1 map the settings form
+ * posts, and keeps only taxonomies available for the given post types.
+ *
+ * @param mixed $value      Raw value.
+ * @param array $post_types Post type slugs in play.
+ * @return array List of taxonomy slugs.
+ */
+function spscase_sanitize_taxonomy_all( $value, $post_types = array() ) {
+	if ( ! is_array( $value ) ) {
+		return array();
+	}
+
+	$allowed = array_keys( spscase_get_taxonomy_options( $post_types ) );
+	$clean   = array();
+
+	foreach ( $value as $key => $item ) {
+		// A checkbox list posts taxonomy => 1; a plain list posts the slugs.
+		$taxonomy = is_string( $key ) ? $key : $item;
+		$enabled  = is_string( $key ) ? ! empty( $item ) : true;
+		$taxonomy = sanitize_key( (string) $taxonomy );
+
+		if ( $enabled && in_array( $taxonomy, $allowed, true ) && ! in_array( $taxonomy, $clean, true ) ) {
+			$clean[] = $taxonomy;
+		}
+	}
+
+	return $clean;
+}
+
+/**
+ * Whether a taxonomy is set to "any term", so it does not filter anything.
+ *
+ * True when its box is ticked, and also when no term is picked at all: with
+ * nothing picked the taxonomy filters nothing anyway, so both the query and
+ * the box agree instead of leaving a third state that means the same thing.
+ * That also covers settings saved before the box existed.
+ *
+ * @param array  $settings Settings or instance array.
+ * @param string $taxonomy Taxonomy slug.
+ * @return bool True when the taxonomy does not filter.
+ */
+function spscase_is_taxonomy_all( $settings, $taxonomy ) {
+	if ( isset( $settings['taxonomy_all'] ) && is_array( $settings['taxonomy_all'] ) ) {
+		foreach ( $settings['taxonomy_all'] as $key => $item ) {
+			$stored  = is_string( $key ) ? $key : $item;
+			$enabled = is_string( $key ) ? ! empty( $item ) : true;
+
+			if ( $enabled && sanitize_key( (string) $stored ) === $taxonomy ) {
+				return true;
+			}
+		}
+	}
+
+	return empty( $settings['taxonomy_terms'][ $taxonomy ] );
+}
+
+/**
+ * Whether the author filter is set to "any author".
+ *
+ * Same rule as taxonomies: ticked, or no author picked at all.
+ *
+ * @param array $settings Settings or instance array.
+ * @return bool True when authors do not filter.
+ */
+function spscase_is_authors_all( $settings ) {
+	if ( ! empty( $settings['authors_all'] ) ) {
+		return true;
+	}
+
+	return empty( $settings['authors'] );
 }
 
 /**
