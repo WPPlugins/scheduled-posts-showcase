@@ -3,7 +3,7 @@
  * Plugin Name:       Scheduled Posts Showcase
  * Plugin URI:        https://servicios.ayudawp.com
  * Description:       Display your scheduled posts on the frontend without generating 404 links. Show visitors what's coming next with a beautiful, customizable widget, block, or shortcode.
- * Version:           1.3.0
+ * Version:           1.3.1
  * Requires at least: 5.8
  * Requires PHP:      7.4
  * Author:            Fernando Tellado
@@ -23,19 +23,41 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants.
  */
-define( 'SPSCASE_VERSION', '1.3.0' );
+define( 'SPSCASE_VERSION', '1.3.1' );
 define( 'SPSCASE_PLUGIN_FILE', __FILE__ );
 define( 'SPSCASE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SPSCASE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
 define( 'SPSCASE_PLUGIN_BASENAME', plugin_basename( __FILE__ ) );
 
 /**
+ * The settings whose default is a translatable string.
+ *
+ * Both are printed to the visitor, so their default has to stay a regular
+ * translatable string and be resolved on every request, in the language of
+ * whoever is reading. They are only stored when the site writes its own
+ * wording, which is what SPSCASE_Settings::sanitize_settings(),
+ * SPSCASE_Widget::update() and spscase_maybe_upgrade() take care of.
+ *
+ * @return array Setting key => bundled default text.
+ */
+function spscase_get_translatable_defaults() {
+	return array(
+		'heading'          => __( 'Upcoming posts', 'scheduled-posts-showcase' ),
+		'no_posts_message' => __( 'No scheduled posts at this time.', 'scheduled-posts-showcase' ),
+	);
+}
+
+/**
  * Get default plugin settings.
+ *
+ * The heading and the empty-state message come from
+ * spscase_get_translatable_defaults() and are resolved here, at read time,
+ * which is what keeps them following the language of each visitor.
  *
  * @return array Default settings array.
  */
 function spscase_get_default_settings() {
-	return array(
+	return array_merge( spscase_get_translatable_defaults(), array(
 		// Display options.
 		'count'           => 5,
 		// Kept for backwards compatibility: it mirrors the first entry of post_types.
@@ -60,8 +82,7 @@ function spscase_get_default_settings() {
 		// No authors picked already means "any author", so this only has to be
 		// on when the box is ticked with a selection kept underneath.
 		'authors_all'     => false,
-		// Appearance.
-		'heading'         => __( 'Upcoming posts', 'scheduled-posts-showcase' ),
+		// Appearance. The heading text itself lives in the translatable map.
 		'heading_tag'     => 'h3',
 		'list_style'      => 'theme',
 		'icon'            => 'dashicons-calendar-alt',
@@ -71,11 +92,10 @@ function spscase_get_default_settings() {
 		'visibility'      => 'public',
 		// Footer content.
 		'footer'          => '',
-		// Empty state.
-		'no_posts_message' => __( 'No scheduled posts at this time.', 'scheduled-posts-showcase' ),
+		// The empty-state message lives in the translatable map.
 		// Custom CSS classes (space-separated) applied to the main container.
 		'custom_class'    => '',
-	);
+	) );
 }
 
 /**
@@ -114,13 +134,130 @@ function spscase_get_settings() {
 function spscase_activate() {
 	// Create default options if they don't exist.
 	if ( false === get_option( 'spscase_settings' ) ) {
-		update_option( 'spscase_settings', spscase_get_default_settings() );
+		$defaults = spscase_get_default_settings();
+
+		// The heading and the empty-state message are left out on purpose: they
+		// are resolved at read time from the language pack, so storing them here
+		// would freeze them in one language. Translations are not even loaded
+		// during activation, so what got stored used to be plain English.
+		foreach ( array_keys( spscase_get_translatable_defaults() ) as $key ) {
+			unset( $defaults[ $key ] );
+		}
+
+		update_option( 'spscase_settings', $defaults );
 	}
 
 	// Set flag to show activation notice.
 	set_transient( 'spscase_activation_notice', true, 30 );
 }
 register_activation_hook( __FILE__, 'spscase_activate' );
+
+/**
+ * Find the keys of an array that only hold a copy of a bundled default.
+ *
+ * Until 1.3.1 the heading and the empty-state message were stored verbatim:
+ * activation wrote them, and both the settings page and the widget form came
+ * pre-filled, so the first save stored whatever the admin was seeing. From then
+ * on the site printed the stored value as is, so the text stopped going through
+ * translation and stayed in that one language for every visitor.
+ *
+ * Removing the key restores the fallback, since the default is merged back in
+ * at read time and resolved in the language of each reader. Text the site
+ * actually wrote never matches any of the defaults and is left untouched, and
+ * so is an empty heading, which is the way to ask for no heading at all.
+ *
+ * Every locale installed on the site is checked, plus the original English,
+ * which covers the language the admin could have been using when saving.
+ *
+ * @param array $stored Stored settings or widget instance.
+ * @return array List of keys that only hold a bundled default.
+ */
+function spscase_find_stored_defaults( $stored ) {
+	$found   = array();
+	$locales = array_unique( array_merge( array( 'en_US', get_locale() ), get_available_languages() ) );
+
+	foreach ( $locales as $locale ) {
+
+		$switched = switch_to_locale( $locale );
+		$defaults = spscase_get_translatable_defaults();
+
+		if ( $switched ) {
+			restore_previous_locale();
+		}
+
+		foreach ( $defaults as $key => $default ) {
+			if ( isset( $stored[ $key ] ) && $stored[ $key ] === $default ) {
+				$found[ $key ] = $key;
+			}
+		}
+	}
+
+	return $found;
+}
+
+/**
+ * One-time cleanup, run once after the plugin version changes.
+ *
+ * Drops the heading and the empty-state message from the settings and from
+ * every stored widget instance when they are just a copy of a bundled default,
+ * so both texts go back to following the language of each visitor. Widget
+ * instances need their own pass because SPSCASE_Widget::get_defaults() copied
+ * the settings into each one when it was saved.
+ *
+ * Blocks and shortcodes need no cleanup: they read the attribute only when it
+ * is present and fall back to the settings otherwise.
+ *
+ * @return void
+ */
+function spscase_maybe_upgrade() {
+	if ( get_option( 'spscase_version' ) === SPSCASE_VERSION ) {
+		return;
+	}
+
+	$settings = get_option( 'spscase_settings', array() );
+
+	if ( is_array( $settings ) ) {
+		$stale = spscase_find_stored_defaults( $settings );
+
+		if ( ! empty( $stale ) ) {
+			foreach ( $stale as $key ) {
+				unset( $settings[ $key ] );
+			}
+
+			update_option( 'spscase_settings', $settings );
+		}
+	}
+
+	$instances = get_option( 'widget_spscase_scheduled_posts', array() );
+
+	if ( is_array( $instances ) ) {
+		$modified = false;
+
+		foreach ( $instances as $index => $instance ) {
+
+			// The option also carries the _multiwidget flag, which is not an instance.
+			if ( ! is_array( $instance ) ) {
+				continue;
+			}
+
+			foreach ( spscase_find_stored_defaults( $instance ) as $key ) {
+				unset( $instances[ $index ][ $key ] );
+				$modified = true;
+			}
+		}
+
+		if ( $modified ) {
+			update_option( 'widget_spscase_scheduled_posts', $instances );
+		}
+	}
+
+	if ( class_exists( 'SPSCASE_Cache' ) ) {
+		SPSCASE_Cache::flush_all();
+	}
+
+	update_option( 'spscase_version', SPSCASE_VERSION );
+}
+add_action( 'init', 'spscase_maybe_upgrade', 20 );
 
 /**
  * Include required files.

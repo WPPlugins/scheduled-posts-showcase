@@ -444,6 +444,16 @@ class SPSCASE_Settings {
 			? spscase_sanitize_class_string( $input['custom_class'] )
 			: $defaults['custom_class'];
 
+		/*
+		 * A text identical to the bundled default is not stored at all, so it
+		 * keeps being resolved from the language pack on every request and each
+		 * visitor of a multilingual site reads it in their own language. An
+		 * empty heading is a different thing and is stored: it means no heading.
+		 */
+		foreach ( spscase_find_stored_defaults( $sanitized ) as $key ) {
+			unset( $sanitized[ $key ] );
+		}
+
 		return $sanitized;
 	}
 

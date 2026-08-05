@@ -18,6 +18,7 @@ global $wpdb;
 // Delete plugin options.
 delete_option( 'spscase_settings' );
 delete_option( 'spscase_cache_version' );
+delete_option( 'spscase_version' );
 
 // Delete the activation notice transient.
 delete_transient( 'spscase_activation_notice' );

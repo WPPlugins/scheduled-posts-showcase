@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+	Multilingual configuration for Scheduled Posts Showcase.
+
+	Read automatically by WPML (and by Polylang, which supports the same file),
+	so nothing has to be configured by hand on a multilingual site.
+
+	Only the settings that print text to the visitor are listed. The heading and
+	the empty-state message shipped by the plugin are regular translatable
+	strings resolved on every request, so they already follow the language of
+	each visitor and come from the language pack instead. These entries are what
+	makes the wording the site writes itself translatable too.
+
+	The keys are nested because every setting lives inside the serialized
+	spscase_settings array. Widget instances are picked up by WPML on their own,
+	through the widget title and text handling it already does.
+-->
+<wpml-config>
+
+	<admin-texts>
+		<key name="spscase_settings">
+			<key name="heading" />
+			<key name="no_posts_message" />
+			<key name="footer" />
+		</key>
+	</admin-texts>
+
+</wpml-config>

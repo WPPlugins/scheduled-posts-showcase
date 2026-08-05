@@ -4,7 +4,7 @@ Tags: scheduled-posts, future-posts, upcoming-posts, editorial-calendar, content
 Requires at least: 5.8
 Tested up to: 7.0
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -165,6 +165,10 @@ Yes! The plugin provides extensive hooks for developers. See the Developer Hooks
 
 == Changelog ==
 
+= 1.3.1 =
+* Improved: a heading or an empty-state message you write yourself can now be translated from WPML String Translation or Polylang, through the multilingual configuration the plugin ships
+* Fix: the heading and the "No scheduled posts at this time" message no longer get stuck in the language of whoever saved the settings. Both were written to the database, so a multilingual site printed them in that one language to every visitor. They are resolved per visitor again, and a stored copy of the bundled text is cleaned up on update, in the settings and in every saved widget. Wording you typed yourself is kept untouched, and an empty heading still means no heading
+
 = 1.3.0 =
 * New: content filters by taxonomy. Show only the scheduled posts of the categories, tags or any other public taxonomy you pick, with an include or exclude mode, from the settings page, the widget, the block, the shortcode and the REST API.
 * New: author filter, to build sections per columnist on multi-author sites.
@@ -189,8 +193,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 1.3.0 =
-Filters by taxonomy, author and multiple post types everywhere. The settings page is now Appearance > Scheduled Posts. A bare [scheduled-posts-showcase] now inherits your global settings, so its output may change. Cache invalidation fixed on Redis/Memcached.
+= 1.3.1 =
+Fixes the heading and the empty-state message getting stuck in one language on multilingual sites. Any stored copy of the bundled text is cleaned up on update, in the settings and in every saved widget, and wording you typed yourself is kept untouched.
 
 == CSS Customization ==
 

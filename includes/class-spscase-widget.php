@@ -739,6 +739,16 @@ class SPSCASE_Widget extends WP_Widget {
 			$instance['image_size'] = 'thumbnail';
 		}
 
+		/*
+		 * A text identical to the bundled default is not stored in the instance,
+		 * so get_defaults() puts it back on read and every visitor of a
+		 * multilingual site gets it in their own language. An empty heading is a
+		 * different thing and is stored: it means no heading for this widget.
+		 */
+		foreach ( spscase_find_stored_defaults( $instance ) as $key ) {
+			unset( $instance[ $key ] );
+		}
+
 		return $instance;
 	}
 
