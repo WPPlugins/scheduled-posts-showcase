@@ -3,6 +3,10 @@ Scheduled Posts Showcase — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 1.3.2 =
+* Improved: compatibility with WordPress 7.1, whose block editor now always runs inside an iframe.
+* Fix: the block lost the attribute types declared in block.json, so WordPress checked its attributes against a schema with no type and raised a PHP warning for each one on every render. On servers configured to display errors, those warnings were printed on the page.
+
 = 1.3.1 =
 * Improved: a heading or an empty-state message you write yourself can now be translated from WPML String Translation or Polylang, through the multilingual configuration the plugin ships
 * Fix: the heading and the "No scheduled posts at this time" message no longer get stuck in the language of whoever saved the settings. Both were written to the database, so a multilingual site printed them in that one language to every visitor. They are resolved per visitor again, and a stored copy of the bundled text is cleaned up on update, in the settings and in every saved widget. Wording you typed yourself is kept untouched, and an empty heading still means no heading

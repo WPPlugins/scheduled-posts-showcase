@@ -75,29 +75,62 @@ class SPSCASE_Block {
 	/**
 	 * Register the block from block.json metadata.
 	 *
-	 * The second argument merges into block.json: render_callback is added
-	 * server-side, and attribute defaults are overridden at runtime so the
-	 * editor inspector reflects the user's global settings instead of the
-	 * static placeholders declared in block.json.
+	 * Only render_callback travels in the second argument. The runtime
+	 * defaults are applied through block_type_metadata_settings instead,
+	 * because an 'attributes' key in the second argument replaces the whole
+	 * array parsed from block.json rather than merging into it.
 	 *
 	 * @return void
 	 */
 	public static function register_block() {
+		add_filter( 'block_type_metadata_settings', array( __CLASS__, 'apply_dynamic_attribute_defaults' ), 10, 2 );
+
 		register_block_type(
 			SPSCASE_PLUGIN_DIR . 'includes/block/',
 			array(
 				'render_callback' => array( __CLASS__, 'render_callback' ),
-				'attributes'      => self::get_dynamic_attribute_defaults(),
 			)
 		);
+
+		remove_filter( 'block_type_metadata_settings', array( __CLASS__, 'apply_dynamic_attribute_defaults' ), 10 );
+	}
+
+	/**
+	 * Apply the runtime defaults on top of the attributes from block.json.
+	 *
+	 * Filtering the parsed settings keeps block.json authoritative for the
+	 * schema: every attribute keeps its 'type', and the four content filter
+	 * attributes that carry no runtime default (postTypes, taxonomyTerms,
+	 * taxonomyAll and authors) stay registered. Passing the defaults as an
+	 * 'attributes' argument to register_block_type() dropped both, which
+	 * left the block validating its attributes against a schema with no
+	 * type and emitting a PHP warning per attribute on every render.
+	 *
+	 * @param array $settings Block settings parsed from block.json.
+	 * @param array $metadata Raw block.json metadata.
+	 * @return array Settings with the runtime defaults applied.
+	 */
+	public static function apply_dynamic_attribute_defaults( $settings, $metadata ) {
+		if ( ! isset( $metadata['name'] ) || self::BLOCK_NAME !== $metadata['name'] ) {
+			return $settings;
+		}
+
+		foreach ( self::get_dynamic_attribute_defaults() as $name => $override ) {
+			if ( isset( $settings['attributes'][ $name ] ) ) {
+				$settings['attributes'][ $name ]['default'] = $override['default'];
+			}
+		}
+
+		return $settings;
 	}
 
 	/**
 	 * Build attribute overrides with defaults from global settings.
 	 *
 	 * Only the default value is provided per attribute; types live in
-	 * block.json and remain authoritative. WordPress merges these on top
-	 * of the metadata defaults at registration time.
+	 * block.json and remain authoritative. The values are applied one by one
+	 * in apply_dynamic_attribute_defaults() so the rest of each attribute
+	 * definition survives.
 	 *
 	 * @return array Attribute overrides keyed by attribute name.
 	 */
@@ -301,7 +334,7 @@ class SPSCASE_Block {
 			? $attributes['taxonomyTerms']
 			: $settings['taxonomy_terms'];
 
-		$taxonomy_all = isset( $attributes['taxonomyAll'] )
+		$taxonomy_all = ! empty( $attributes['taxonomyAll'] )
 			? $attributes['taxonomyAll']
 			: $settings['taxonomy_all'];
 

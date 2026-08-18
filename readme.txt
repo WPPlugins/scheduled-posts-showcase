@@ -2,9 +2,9 @@
 Contributors: fernandot, ayudawp
 Tags: scheduled-posts, future-posts, upcoming-posts, editorial-calendar, content-schedule
 Requires at least: 5.8
-Tested up to: 7.0
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.1
+Stable tag: 1.3.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -165,6 +165,10 @@ Yes! The plugin provides extensive hooks for developers. See the Developer Hooks
 
 == Changelog ==
 
+= 1.3.2 =
+* Improved: compatibility with WordPress 7.1, whose block editor now always runs inside an iframe.
+* Fix: the block lost the attribute types declared in block.json, so WordPress checked its attributes against a schema with no type and raised a PHP warning for each one on every render. On servers configured to display errors, those warnings were printed on the page.
+
 = 1.3.1 =
 * Improved: a heading or an empty-state message you write yourself can now be translated from WPML String Translation or Polylang, through the multilingual configuration the plugin ships
 * Fix: the heading and the "No scheduled posts at this time" message no longer get stuck in the language of whoever saved the settings. Both were written to the database, so a multilingual site printed them in that one language to every visitor. They are resolved per visitor again, and a stored copy of the bundled text is cleaned up on update, in the settings and in every saved widget. Wording you typed yourself is kept untouched, and an empty heading still means no heading
@@ -193,8 +197,8 @@ For older changelog entries, please check the [changelog.txt](https://plugins.sv
 
 == Upgrade Notice ==
 
-= 1.3.1 =
-Fixes the heading and the empty-state message getting stuck in one language on multilingual sites. Any stored copy of the bundled text is cleaned up on update, in the settings and in every saved widget, and wording you typed yourself is kept untouched.
+= 1.3.2 =
+Compatible with WordPress 7.1. Fixes the PHP warnings the block raised on every render, which were printed on the page on servers configured to display errors.
 
 == CSS Customization ==
 
