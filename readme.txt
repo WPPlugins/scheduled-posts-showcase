@@ -1,10 +1,10 @@
 === Scheduled Posts Showcase ===
 Contributors: fernandot, ayudawp
 Tags: scheduled-posts, future-posts, upcoming-posts, editorial-calendar, content-schedule
-Requires at least: 5.8
-Tested up to: 7.1
+Requires at least: 5.9
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.3.2
+Stable tag: 1.3.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -165,6 +165,14 @@ Yes! The plugin provides extensive hooks for developers. See the Developer Hooks
 
 == Changelog ==
 
+= 1.3.3 =
+Security fix: a square bracket in the title, excerpt, terms or image text of a scheduled post could run a shortcode on the page showing the list. Compatible with WordPress 7.2. WordPress 5.9 is now the minimum.
+
+* Improved: compatibility with WordPress 7.2.
+* Improved: the minimum WordPress version is now 5.9. The author filter passes a capability to the user query, an argument that 5.8 ignored, so on 5.8 the selector listed every user of the site instead of only the ones who can write posts.
+* Improved: one database query less on every admin screen for everybody who is not an administrator. The activation notice read its stored flag before checking who was looking, and that flag is deleted 30 seconds after activation, so from then on the read found nothing and still cost a query on every admin page load.
+* Fix: a scheduled post could run a shortcode on the page that shows the list. Its title, excerpt, term names and image alternative text are written by whoever scheduled the post, and the output of the block goes through the shortcode parser after the block itself has rendered, so a square bracket in any of those four values ran that shortcode for every visitor of the page, which somebody else publishes. The four values now have their registered shortcodes removed before they are printed, whether the brackets were typed as such or stored as HTML character references, so the text of a shortcode no longer shows up in the list; a square bracket that is not a shortcode, such as a year in brackets, is still shown as typed, and only text whose brackets are nested more than ten levels deep loses them. The REST API keeps serving the values unchanged, because it returns data and not HTML.
+
 = 1.3.2 =
 * Improved: compatibility with WordPress 7.1, whose block editor now always runs inside an iframe.
 * Fix: the block lost the attribute types declared in block.json, so WordPress checked its attributes against a schema with no type and raised a PHP warning for each one on every render. On servers configured to display errors, those warnings were printed on the page.
@@ -196,6 +204,9 @@ Yes! The plugin provides extensive hooks for developers. See the Developer Hooks
 For older changelog entries, please check the [changelog.txt](https://plugins.svn.wordpress.org/scheduled-posts-showcase/trunk/changelog.txt) file
 
 == Upgrade Notice ==
+
+= 1.3.3 =
+Security fix: a square bracket in the title, excerpt, terms or image text of a scheduled post could run a shortcode on the page showing the list. Compatible with WordPress 7.2. WordPress 5.9 is now the minimum.
 
 = 1.3.2 =
 Compatible with WordPress 7.1. Fixes the PHP warnings the block raised on every render, which were printed on the page on servers configured to display errors.

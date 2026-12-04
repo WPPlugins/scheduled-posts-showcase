@@ -72,6 +72,14 @@ class SPSCASE_Promo_Banner {
 				/* translators: SiteGround affiliate URL. Change this URL in translations to use a localized landing page. */
 				'url'         => __( 'https://stgrnd.co/telladowpbox', 'scheduled-posts-showcase' ),
 			),
+			'plugins'     => array(
+				'icon'        => 'dashicons-admin-plugins',
+				'title'       => __( 'Premium WordPress plugins', 'scheduled-posts-showcase' ),
+				'description' => __( 'Focused plugins for WordPress and WooCommerce, each solving one problem well. No bloated suites, no upsell nags, no telemetry.', 'scheduled-posts-showcase' ),
+				'button'      => __( 'Browse plugins', 'scheduled-posts-showcase' ),
+				/* translators: Premium plugins store URL. Change this URL in translations to use a localized landing page. */
+				'url'         => __( 'https://plugins.ayudawp.com/en/', 'scheduled-posts-showcase' ),
+			),
 		);
 	}
 

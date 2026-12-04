@@ -3,8 +3,8 @@
  * Plugin Name:       Scheduled Posts Showcase
  * Plugin URI:        https://servicios.ayudawp.com
  * Description:       Display your scheduled posts on the frontend without generating 404 links. Show visitors what's coming next with a beautiful, customizable widget, block, or shortcode.
- * Version:           1.3.2
- * Requires at least: 5.8
+ * Version:           1.3.3
+ * Requires at least: 5.9
  * Requires PHP:      7.4
  * Author:            Fernando Tellado
  * Author URI:        https://ayudawp.com
@@ -23,7 +23,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 /**
  * Plugin constants.
  */
-define( 'SPSCASE_VERSION', '1.3.2' );
+define( 'SPSCASE_VERSION', '1.3.3' );
 define( 'SPSCASE_PLUGIN_FILE', __FILE__ );
 define( 'SPSCASE_PLUGIN_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SPSCASE_PLUGIN_URL', plugin_dir_url( __FILE__ ) );
@@ -373,13 +373,22 @@ function spscase_add_settings_link( $links ) {
  * @return void
  */
 function spscase_activation_notice() {
-	// Check if we should show the notice.
-	if ( ! get_transient( 'spscase_activation_notice' ) ) {
+	/*
+	 * The capability goes first on purpose. This runs on "admin_notices", so on
+	 * every admin screen, and the transient is gone 30 seconds after activation:
+	 * from then on reading it costs one query on every admin page load of every
+	 * site without a persistent object cache, because WordPress only remembers
+	 * that an option is missing for the request that finds out. Measured on
+	 * WordPress 7.1.5: one query for the missing transient, none for
+	 * current_user_can( 'manage_options' ). Checking the capability first means
+	 * only administrators pay it, and the outcome is the same, since nobody else
+	 * was ever shown the notice.
+	 */
+	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
 
-	// Only show to users who can manage options.
-	if ( ! current_user_can( 'manage_options' ) ) {
+	if ( ! get_transient( 'spscase_activation_notice' ) ) {
 		return;
 	}
 
@@ -538,6 +547,119 @@ function spscase_user_can_view() {
 		default:
 			return true;
 	}
+}
+
+/**
+ * Text written by someone else, ready to be escaped on a front-end screen.
+ *
+ * WHY THIS IS NEEDED AT ALL
+ *
+ * The list is rendered by a dynamic block, and the output of a dynamic block placed in post content or
+ * in a block widget still goes through do_shortcode(): on "the_content" and on
+ * "widget_block_content", do_blocks() runs at priority 9 and do_shortcode() at 11. Measured on
+ * 2026-12-04 by reading $wp_filter on a running site, on both WordPress 7.1.5 and 7.2-RC4. No page
+ * builder is needed. Neither esc_html() nor esc_attr() encodes "[", so the title, the excerpt, the term
+ * names and the image alt text of a scheduled post, which are written by whoever scheduled it and not by
+ * whoever publishes the page where the block sits, used to run any shortcode written in them for every
+ * visitor of that page. Reproduced end to end on 7.2-RC4 with a real scheduled post and a real block.
+ *
+ * WHY THE ENTITY IS NOT ENOUGH ON ITS OWN, AND strip_shortcodes() GOES FIRST
+ *
+ * render_posts_list() prints each item through wp_kses_post(), which has to stay the outermost call: it
+ * is what sanitizes whatever the spscase_post_html filter injected, and Plugin Check rejects anything
+ * else as unescaped output (measured: WordPress.Security.EscapeOutput.OutputNotEscaped, and that sniff
+ * is never silenced). And kses undoes the entity:
+ *
+ * - On 7.1.5, wp_kses_post() keeps "&#091;" in text but decodes it inside an attribute, so the image alt
+ *   text was never protected by the entity alone.
+ * - On 7.2 kses was rebuilt on the HTML API, which re-serialises text and attributes and only keeps the
+ *   references HTML actually requires. Measured on 7.2-RC4: "&#091;" comes out as "[" in text as well,
+ *   and the same pass turns "&quot;" into a quote and "&#160;" into a literal no-break space. "&lt;" and
+ *   "&amp;" are still kept, so this is not an escaping hole, but no character reference for "[" can
+ *   survive a kses pass any more.
+ *
+ * So the bracket that matters is removed before it is ever encoded: strip_shortcodes() deletes the
+ * registered shortcodes, which are exactly what do_shortcode() would run, and it costs nothing on a
+ * value without a bracket because core returns early. It reads the same registry that do_shortcode()
+ * will read later in the same request, so the two cannot disagree. A bracket that is not a registered
+ * shortcode, such as "Release notes [2027]", is left alone by strip_shortcodes() and shown as typed.
+ *
+ * The entity then stays as the second layer, for the contexts where it does survive and in case the kses
+ * pass is ever dropped. "&#091;" and not "&#91;": raw in what a shortcode callback returns,
+ * unescape_invalid_shortcodes() turns "&#91;" back into "[" in that same pass
+ * (wp-includes/shortcodes.php:574-577) and the next pass would run it.
+ *
+ * WHY strip_shortcodes() RUNS IN A LOOP
+ *
+ * Because one pass can create the very thing it removes. "[[gallery]]" is how core writes an escaped
+ * shortcode, and strip_shortcodes() unwraps it instead of deleting it: it hands back a live "[gallery]".
+ * Measured on 2026-12-04 on both cores: with a single pass, "[[shortcode]]" in a scheduled post title
+ * still ran for every visitor, in the image alt text on 7.1.5 and 7.2 alike, and in plain text on 7.2,
+ * where kses decodes the entity. The loop ends when the value stops changing, which takes two passes for
+ * "[[x]]" and three for "[[[x]]]"; the cap is there so that no future core behaviour can spin it. A
+ * value with no registered shortcode in it, "[[2027]]" included, is returned by the first pass unchanged
+ * and the loop stops at once.
+ *
+ * The loop does end on its own, because a pass that changes the value can only make it shorter:
+ * strip_shortcodes() deletes, it never adds. The cap is there anyway, in case a future core version
+ * stops behaving that way, and running out of passes must not be a way through: eleven nested brackets
+ * are enough to exhaust ten passes and hand back a live "[shortcode]", measured on 2026-12-04 on both
+ * cores, where it ran in the alt text on 7.1.5 and in both positions on 7.2. So when the passes run out
+ * the brackets are simply deleted. Nobody writes an eleven-deep title by accident, and losing a bracket
+ * there is better than running somebody else's shortcode.
+ *
+ * WHAT IS DELIBERATELY NOT PASSED THROUGH HERE, EACH WITH ITS REASON
+ *
+ * - The heading, the footer and the empty-list message. Whoever writes them is the site itself: the
+ *   plugin settings (manage_options), the widget (edit_theme_options), or the attributes of the very
+ *   block or shortcode being rendered, which belong to the author of that same post. In none of those
+ *   cases does the text cross from one person to a page somebody else publishes, and neutralising them
+ *   would silently break a footer that legitimately holds a shortcode.
+ * - The image URL, which core builds from the file name, and sanitize_file_name() strips "[" and "]".
+ * - The formatted date, which comes from the site's own date_format option.
+ * - The REST API, which returns data and not HTML, and must keep the values exactly as stored.
+ *
+ * The two steps live in one function on purpose: either half on its own leaves a hole, so there is no
+ * way to call only one of them.
+ *
+ * @since 1.3.3
+ *
+ * @param mixed $value Value as written, not escaped.
+ * @return string Value to pass to esc_html() or esc_attr().
+ */
+function spscase_inert_shortcodes( $value ) {
+	$value = (string) $value;
+
+	/*
+	 * Every way of writing "[" and "]" as a character reference becomes the character itself, so that
+	 * strip_shortcodes() can see it. A value can arrive already encoded: "&#91;shortcode&#93;" goes
+	 * through the loop untouched, esc_html() and esc_attr() keep a reference as it is, and then kses
+	 * hands "[" back. Measured on 2026-12-04: it ran in the alt text on 7.1.5 and in both positions on
+	 * 7.2, with the decimal and the hexadecimal forms and with one bracket of each kind.
+	 *
+	 * Only the two brackets are decoded, not the whole string. html_entity_decode() on everything would
+	 * also work for one level, but it turns "&amp;#91;" into "&#91;", which is a reference again, and
+	 * that one IS undone by kses: a single decoding pass moves the hole one level up instead of closing
+	 * it. Decoding in a loop would close it, at the cost of collapsing text that somebody wrote
+	 * double-encoded on purpose. Replacing only the brackets has neither problem, because "&amp;#91;" is
+	 * a reference to the text "&#91;" and not to a bracket, and kses leaves it as visible text.
+	 */
+	$value = (string) preg_replace( '/&(?:#0*91|#x0*5b|lsqb|lbrack);/i', '[', $value );
+	$value = (string) preg_replace( '/&(?:#0*93|#x0*5d|rsqb|rbrack);/i', ']', $value );
+
+	$passes = 0;
+	do {
+		$before = $value;
+		$value  = strip_shortcodes( $value );
+		++$passes;
+	} while ( $value !== $before && $passes < 10 );
+
+	if ( $value !== $before ) {
+		// Out of passes with the value still changing: no bracket gets to leave this function.
+		return str_replace( array( '[', ']' ), '', $value );
+	}
+
+	return str_replace( '[', '&#091;', $value );
 }
 
 /**

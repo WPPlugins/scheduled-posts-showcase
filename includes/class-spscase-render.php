@@ -124,7 +124,9 @@ class SPSCASE_Render {
 		<ul class="<?php echo esc_attr( $list_class ); ?>">
 			<?php
 			foreach ( $posts as $post_data ) {
-				// Output is already escaped in render_post_item().
+				// Already escaped in render_post_item(). The kses pass is for whatever
+				// the spscase_post_html filter may have injected, and it has to stay
+				// the outermost call: see spscase_inert_shortcodes().
 				echo wp_kses_post( self::render_post_item( $post_data, $settings ) );
 			}
 			?>
@@ -155,7 +157,7 @@ class SPSCASE_Render {
 				<div class="<?php echo esc_attr( $thumb_class ); ?>">
 					<img
 						src="<?php echo esc_url( $image['url'] ); ?>"
-						alt="<?php echo esc_attr( $image['alt'] ); ?>"
+						alt="<?php echo esc_attr( spscase_inert_shortcodes( $image['alt'] ) ); ?>"
 						width="<?php echo esc_attr( $image['width'] ); ?>"
 						height="<?php echo esc_attr( $image['height'] ); ?>"
 						loading="lazy"
@@ -176,7 +178,7 @@ class SPSCASE_Render {
 
 			// Title.
 			?>
-			<span class="sps-scheduled-title"><?php echo esc_html( $post_data['title'] ); ?></span>
+			<span class="sps-scheduled-title"><?php echo esc_html( spscase_inert_shortcodes( $post_data['title'] ) ); ?></span>
 			<?php
 
 			// Date. When the format is relative ("in 3 days"), the absolute date
@@ -202,7 +204,7 @@ class SPSCASE_Render {
 			if ( ! empty( $settings['show_excerpt'] ) && ! empty( $post_data['excerpt'] ) ) {
 				printf(
 					'<p class="sps-scheduled-excerpt">%s</p>',
-					esc_html( $post_data['excerpt'] )
+					esc_html( spscase_inert_shortcodes( $post_data['excerpt'] ) )
 				);
 			}
 
@@ -210,7 +212,7 @@ class SPSCASE_Render {
 			if ( ! empty( $settings['show_categories'] ) && ! empty( $post_data['categories'] ) ) {
 				printf(
 					'<span class="sps-scheduled-categories">%s</span>',
-					esc_html( implode( ', ', $post_data['categories'] ) )
+					esc_html( spscase_inert_shortcodes( implode( ', ', $post_data['categories'] ) ) )
 				);
 			}
 			?>

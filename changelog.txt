@@ -3,6 +3,12 @@ Scheduled Posts Showcase — Full changelog
 For each release, see the entries below. The latest version is always at the top.
 The current release notes also live in readme.txt under "== Changelog ==".
 
+= 1.3.3 =
+* Improved: compatibility with WordPress 7.2.
+* Improved: the minimum WordPress version is now 5.9. The author filter passes a capability to the user query, an argument that 5.8 ignored, so on 5.8 the selector listed every user of the site instead of only the ones who can write posts.
+* Improved: one database query less on every admin screen for everybody who is not an administrator. The activation notice read its stored flag before checking who was looking, and that flag is deleted 30 seconds after activation, so from then on the read found nothing and still cost a query on every admin page load.
+* Fix: a scheduled post could run a shortcode on the page that shows the list. Its title, excerpt, term names and image alternative text are written by whoever scheduled the post, and the output of the block goes through the shortcode parser after the block itself has rendered, so a square bracket in any of those four values ran that shortcode for every visitor of the page, which somebody else publishes. The four values now have their registered shortcodes removed before they are printed, whether the brackets were typed as such or stored as HTML character references, so the text of a shortcode no longer shows up in the list; a square bracket that is not a shortcode, such as a year in brackets, is still shown as typed, and only text whose brackets are nested more than ten levels deep loses them. The REST API keeps serving the values unchanged, because it returns data and not HTML.
+
 = 1.3.2 =
 * Improved: compatibility with WordPress 7.1, whose block editor now always runs inside an iframe.
 * Fix: the block lost the attribute types declared in block.json, so WordPress checked its attributes against a schema with no type and raised a PHP warning for each one on every render. On servers configured to display errors, those warnings were printed on the page.
